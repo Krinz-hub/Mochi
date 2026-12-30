@@ -451,22 +451,27 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
         }
     }
 
-    // Crisp white cursor arrow pointing at (0, 0), tilted slightly into motion.
-    let mut body = PathBuilder::new();
-    body.move_to(0., 0.);
-    body.line_to(1.5, 21.5);
-    body.line_to(6.8, 16.0);
-    body.line_to(14.5, 16.0);
-    body.close();
-    let path = body.finish()?;
+    // Sleek rounded white cursor arrow pointing accurately at (0, 0), tilted slightly into motion.
+    let path = rounded_polygon_path(&[
+        ((0.0, 0.0), 1.6),
+        ((1.5, 21.5), 2.4),
+        ((6.8, 16.0), 2.0),
+        ((14.5, 16.0), 2.4),
+    ])?;
     let press = (pulse * 2.6).min(1.) * std::f32::consts::PI;
     let scale = 1. - 0.12 * press.sin();
     let angle = (velocity.0 * 0.03).clamp(-0.14, 0.14);
     let (s, c) = angle.sin_cos();
     let pose = Transform::from_row(scale * c, scale * s, -scale * s, scale * c, x, y)
         .post_scale(CURSOR_SCALE, CURSOR_SCALE);
+    let round_stroke = Stroke {
+        width: 2.4,
+        line_cap: tiny_skia::LineCap::Round,
+        line_join: tiny_skia::LineJoin::Round,
+        ..Default::default()
+    };
     paint.set_color_rgba8(8, 8, 13, 225);
-    frame.stroke_path(&path, &paint, &Stroke { width: 2.2, ..Default::default() }, pose, None);
+    frame.stroke_path(&path, &paint, &round_stroke, pose, None);
     paint.set_color_rgba8(245, 245, 247, 255);
     frame.fill_path(&path, &paint, FillRule::Winding, pose, None);
 
@@ -486,7 +491,7 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
     let shown = crate::typography::fit(&badge_text, font_px, font, max_text_px);
     let text_w = crate::typography::measure_text(&shown, font_px, font) / CURSOR_SCALE;
     let bw = (text_w + 14.0).clamp(48.0, FRAME_W - bx - 4.0);
-    if let Some(pill) = rounded_pill_path(bx, by, bw, bh, 6.0) {
+    if let Some(pill) = rounded_pill_path(bx, by, bw, bh, 9.0) {
         paint.set_color_rgba8(139, 92, 246, 238);
         frame.fill_path(&pill, &paint, FillRule::Winding, base_scale, None);
         paint.set_color_rgba8(167, 139, 250, 215);
@@ -504,6 +509,34 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
         );
     }
     Some(frame)
+}
+
+fn rounded_polygon_path(verts: &[((f32, f32), f32)]) -> Option<tiny_skia::Path> {
+    let n = verts.len();
+    if n < 3 {
+        return None;
+    }
+    let mut pb = PathBuilder::new();
+    for i in 0..n {
+        let (prev, _) = verts[(i + n - 1) % n];
+        let (cur, radius) = verts[i];
+        let (next, _) = verts[(i + 1) % n];
+        let (v1x, v1y) = (prev.0 - cur.0, prev.1 - cur.1);
+        let (v2x, v2y) = (next.0 - cur.0, next.1 - cur.1);
+        let l1 = v1x.hypot(v1y).max(0.001);
+        let l2 = v2x.hypot(v2y).max(0.001);
+        let r = radius.min(l1 * 0.4).min(l2 * 0.4);
+        let p_in = (cur.0 + v1x / l1 * r, cur.1 + v1y / l1 * r);
+        let p_out = (cur.0 + v2x / l2 * r, cur.1 + v2y / l2 * r);
+        if i == 0 {
+            pb.move_to(p_in.0, p_in.1);
+        } else {
+            pb.line_to(p_in.0, p_in.1);
+        }
+        pb.quad_to(cur.0, cur.1, p_out.0, p_out.1);
+    }
+    pb.close();
+    pb.finish()
 }
 
 fn rounded_pill_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
