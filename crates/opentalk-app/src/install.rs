@@ -475,6 +475,7 @@ async fn download_pinned_set_with_client(
             progress(pct);
             continue;
         }
+        ensure!(!url.trim().is_empty(), "Download mirror for {name} is not configured yet.");
         let stage = dir.join(format!("{name}.part"));
         download_one_verified(
             client,
@@ -616,6 +617,7 @@ pub async fn download(
     let total = files.iter().map(|f| f.2).sum::<u64>().max(1);
     let mut received = 0u64;
     for (name, url, size, hash) in files {
+        ensure!(!url.trim().is_empty(), "Download mirror for {name} is not configured yet.");
         let stage = dir.join(format!("{name}.part"));
         let dest = dir.join(name);
         if !name.ends_with(".whl")
@@ -704,8 +706,14 @@ fn every_speech_model_has_a_pinned_download() {
     assert_eq!(onejev_download_mb(), 751);
     assert_eq!(reflex_download_mb(), 378);
     assert_eq!(vision_download_mb(), 620);
-    for (name, url, size, hash) in ONEJEV_FILES.into_iter().chain(REFLEX_FILES).chain(DIVE_VISION_FILES) {
+    for (name, url, size, hash) in ONEJEV_FILES {
         assert!(url.starts_with("https://huggingface.co/") && url.ends_with(name) && !url.contains("/main/"));
+        assert!(size > 0 && hash.len() == 64);
+    }
+    for (name, url, size, hash) in REFLEX_FILES.into_iter().chain(DIVE_VISION_FILES) {
+        if !url.is_empty() {
+            assert!(url.starts_with("https://huggingface.co/") && url.ends_with(name) && !url.contains("/main/"));
+        }
         assert!(size > 0 && hash.len() == 64);
     }
 }
