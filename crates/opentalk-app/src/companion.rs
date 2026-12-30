@@ -314,6 +314,7 @@ pub struct CompanionState {
 impl CompanionState {
     fn from_deps(deps: Arc<AppDeps>, handle: Option<AppHandle<CompanionState>>) -> Self {
         let cfg = deps.config.read().clone();
+        crate::theme::set_palette(cfg.theme_palette);
         let stride = cfg.voice.steer_word_stride;
         Self {
             tab: ActiveTab::Timeline,
@@ -2084,6 +2085,18 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
             state.permissions = settings::permissions::Permissions::preview(screen == "permissions");
         }
         "controls" => { state.tab = ActiveTab::Models; state.settings_page = 2; }
+        "controls-sienna" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 2;
+            state.cfg_snapshot.theme_palette = opentalk_core::ThemePalette::Sienna;
+            crate::theme::set_palette(opentalk_core::ThemePalette::Sienna);
+        }
+        "controls-cinnamon" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 2;
+            state.cfg_snapshot.theme_palette = opentalk_core::ThemePalette::Cinnamon;
+            crate::theme::set_palette(opentalk_core::ThemePalette::Cinnamon);
+        }
         "byok" => {
             state.tab = ActiveTab::Models;
             state.settings_page = 0;

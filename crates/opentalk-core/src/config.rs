@@ -267,6 +267,255 @@ impl NotchMode {
     }
 }
 
+/// Visual shape of the click-through AI cursor overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorStyle {
+    /// Soft rounded pointer arrow with smooth quadratic corners.
+    #[default]
+    Rounded,
+    /// Crisp precision arrow pointer.
+    Classic,
+    /// Minimal luminous target ring and center dot.
+    Ring,
+    /// Sleek angled diamond dart pointer.
+    Diamond,
+}
+
+impl CursorStyle {
+    pub const ALL: [CursorStyle; 4] = [
+        CursorStyle::Rounded,
+        CursorStyle::Classic,
+        CursorStyle::Ring,
+        CursorStyle::Diamond,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CursorStyle::Rounded => "Rounded",
+            CursorStyle::Classic => "Classic",
+            CursorStyle::Ring => "Ring",
+            CursorStyle::Diamond => "Diamond",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            CursorStyle::Rounded => "Soft rounded arrow with warm halo ring and pill badge.",
+            CursorStyle::Classic => "Crisp precision arrow for sharp clicking.",
+            CursorStyle::Ring => "Calm concentric reticle with a bright center dot.",
+            CursorStyle::Diamond => "Compact angled dart pointer.",
+        }
+    }
+
+    pub fn to_index(self) -> usize {
+        match self {
+            CursorStyle::Rounded => 0,
+            CursorStyle::Classic => 1,
+            CursorStyle::Ring => 2,
+            CursorStyle::Diamond => 3,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Self {
+        Self::ALL.get(idx).copied().unwrap_or_default()
+    }
+}
+
+/// Color token set derived from a [`ThemePalette`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaletteColors {
+    pub bg: u32,
+    pub surface_1: u32,
+    pub surface_2: u32,
+    pub elevated: u32,
+    pub hover: u32,
+    pub border: u32,
+    pub border_strong: u32,
+    pub accent: u32,
+    pub accent_alt: u32,
+    pub highlight: u32,
+    pub text_primary: u32,
+    pub text_secondary: u32,
+    pub text_muted: u32,
+    pub contrast_ink: u32,
+}
+
+impl PaletteColors {
+    pub const fn rgb(hex: u32) -> (u8, u8, u8) {
+        (((hex >> 16) & 0xFF) as u8, ((hex >> 8) & 0xFF) as u8, (hex & 0xFF) as u8)
+    }
+}
+
+/// Cozy dark themes inspired by Sanzo Wada's *A Dictionary of Color Combinations* (1933),
+/// alongside the classic Opentalk Midnight Violet palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePalette {
+    #[default]
+    Midnight,
+    Sienna,
+    Cinnamon,
+    Etruscan,
+    Autumn,
+    Carmine,
+}
+
+impl ThemePalette {
+    pub const ALL: [ThemePalette; 6] = [
+        ThemePalette::Midnight,
+        ThemePalette::Sienna,
+        ThemePalette::Cinnamon,
+        ThemePalette::Etruscan,
+        ThemePalette::Autumn,
+        ThemePalette::Carmine,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemePalette::Midnight => "Midnight Violet",
+            ThemePalette::Sienna => "Raw Sienna & Buff",
+            ThemePalette::Cinnamon => "Cinnamon & Hearth",
+            ThemePalette::Etruscan => "Etruscan Tea",
+            ThemePalette::Autumn => "Brick & Cream",
+            ThemePalette::Carmine => "Carmine Candle",
+        }
+    }
+
+    /// Authentic color names from *A Dictionary of Color Combinations*.
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            ThemePalette::Midnight => "Classic Opentalk · Violet & Cyan",
+            ThemePalette::Sienna => "Raw Sienna · Ivory Buff · Warm Gray",
+            ThemePalette::Cinnamon => "Cinnamon · Pinkish · Burnt Sienna",
+            ThemePalette::Etruscan => "Etruscan Red · Ivory Buff · Fawn",
+            ThemePalette::Autumn => "Brick Red · Pale Lemon · Isabella",
+            ThemePalette::Carmine => "Carmine Red · Fawn · Ivory Buff",
+        }
+    }
+
+    pub fn to_u8(self) -> u8 {
+        match self {
+            ThemePalette::Midnight => 0,
+            ThemePalette::Sienna => 1,
+            ThemePalette::Cinnamon => 2,
+            ThemePalette::Etruscan => 3,
+            ThemePalette::Autumn => 4,
+            ThemePalette::Carmine => 5,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        Self::ALL.get(v as usize).copied().unwrap_or_default()
+    }
+
+    pub const fn colors(self) -> PaletteColors {
+        match self {
+            ThemePalette::Midnight => PaletteColors {
+                bg: 0x08080D,
+                surface_1: 0x0F0F13,
+                surface_2: 0x16161D,
+                elevated: 0x1C1C26,
+                hover: 0x22222E,
+                border: 0x262632,
+                border_strong: 0x363648,
+                accent: 0x8B5CF6,
+                accent_alt: 0xA78BFA,
+                highlight: 0x22D3EE,
+                text_primary: 0xF5F5F7,
+                text_secondary: 0xA1A1AA,
+                text_muted: 0x71717A,
+                contrast_ink: 0xFFFFFF,
+            },
+            // Sanzo Wada: Raw Sienna (#BB7125), Ivory Buff (#EBD3A2), Warm Gray (#A1A39A)
+            ThemePalette::Sienna => PaletteColors {
+                bg: 0x120E0A,
+                surface_1: 0x19130E,
+                surface_2: 0x211A13,
+                elevated: 0x282018,
+                hover: 0x33291F,
+                border: 0x382D22,
+                border_strong: 0x4E3F30,
+                accent: 0xBB7125,
+                accent_alt: 0xEBD3A2,
+                highlight: 0xA1A39A,
+                text_primary: 0xF6EFE4,
+                text_secondary: 0xC8B8A2,
+                text_muted: 0x948370,
+                contrast_ink: 0xFFFBF5,
+            },
+            // Sanzo Wada: Cinnamon Buff (#FDC57E), Pinkish Cinnamon (#F2AD78), Burnt Sienna (#AE5224)
+            ThemePalette::Cinnamon => PaletteColors {
+                bg: 0x140E0A,
+                surface_1: 0x1C140F,
+                surface_2: 0x241A13,
+                elevated: 0x2C2017,
+                hover: 0x37281D,
+                border: 0x3D2D20,
+                border_strong: 0x563F2E,
+                accent: 0xFDC57E,
+                accent_alt: 0xF2AD78,
+                highlight: 0xAE5224,
+                text_primary: 0xF8F0E5,
+                text_secondary: 0xCCB69E,
+                text_muted: 0x99826C,
+                contrast_ink: 0x1A110B,
+            },
+            // Sanzo Wada: Etruscan Red (#C55347), Ivory Buff (#E6D7BF), Fawn (#D7A17C)
+            ThemePalette::Etruscan => PaletteColors {
+                bg: 0x140D0C,
+                surface_1: 0x1C1311,
+                surface_2: 0x241917,
+                elevated: 0x2D1F1C,
+                hover: 0x382723,
+                border: 0x3E2C28,
+                border_strong: 0x573E38,
+                accent: 0xC55347,
+                accent_alt: 0xE6D7BF,
+                highlight: 0xD7A17C,
+                text_primary: 0xF7EEE6,
+                text_secondary: 0xCBB5A6,
+                text_muted: 0x967E71,
+                contrast_ink: 0xFFF9F5,
+            },
+            // Sanzo Wada: Brick Red (#A84222) lifted to #C9653F for UI, Pale Lemon (#FFEFAE), Isabella (#C5A56E)
+            ThemePalette::Autumn => PaletteColors {
+                bg: 0x120D09,
+                surface_1: 0x1A130E,
+                surface_2: 0x221912,
+                elevated: 0x2A2018,
+                hover: 0x35291E,
+                border: 0x3B2F23,
+                border_strong: 0x544232,
+                accent: 0xC9653F,
+                accent_alt: 0xFFEFAE,
+                highlight: 0xC5A56E,
+                text_primary: 0xF8F2E6,
+                text_secondary: 0xCCBCA2,
+                text_muted: 0x95856C,
+                contrast_ink: 0xFFFBF4,
+            },
+            // Sanzo Wada: Carmine Red (#A62C37) lifted to #C84B55 for UI, Fawn (#D7A17C), Ivory Buff (#EBD3A2)
+            ThemePalette::Carmine => PaletteColors {
+                bg: 0x130C0E,
+                surface_1: 0x1B1215,
+                surface_2: 0x24181B,
+                elevated: 0x2D1E22,
+                hover: 0x38262B,
+                border: 0x3F2A30,
+                border_strong: 0x583C44,
+                accent: 0xC84B55,
+                accent_alt: 0xD7A17C,
+                highlight: 0xEBD3A2,
+                text_primary: 0xF7ECEE,
+                text_secondary: 0xCBB1B6,
+                text_muted: 0x977B81,
+                contrast_ink: 0xFFF8F9,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoiceConfig {
     pub enabled: bool,
@@ -734,6 +983,12 @@ pub struct AppConfig {
     /// Keep the notch off screen. Shortcuts, the tray icon and Esc keep working.
     #[serde(default)]
     pub hide_notch: bool,
+    /// Visual shape of the AI cursor overlay (`rounded`, `classic`, `ring`, `diamond`).
+    #[serde(default)]
+    pub cursor_style: CursorStyle,
+    /// Active UI, notch, and cursor color combination (Sanzo Wada palettes).
+    #[serde(default)]
+    pub theme_palette: ThemePalette,
     /// Resolve pointing questions against the window under the physical cursor.
     #[serde(default = "default_true")]
     pub pointer_context: bool,
@@ -804,6 +1059,8 @@ impl Default for AppConfig {
             floating_notch: false,
             bottom_notch: false,
             hide_notch: false,
+            cursor_style: CursorStyle::Rounded,
+            theme_palette: ThemePalette::Midnight,
             pointer_context: true,
             answers_on_screen: false,
             close_to_tray: true,

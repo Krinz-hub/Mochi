@@ -1404,25 +1404,31 @@ fn paint_compact_notch(
             }
         }
         CompactPhase::Verifying => {
-            // Opentalk purple-cyan dual-arc verification ring
+            // Themed dual-arc verification ring
+            let colors = crate::theme::palette().colors();
+            let a = opentalk_core::PaletteColors::rgb(colors.accent);
+            let h = opentalk_core::PaletteColors::rgb(colors.highlight);
             let base = sec * 0.95 * std::f32::consts::TAU;
             let sweep = ease(EaseInOutCubic, 1.1, 2.2, kf_ping_pong(sec * 0.6));
-            paint.set_color(Color::from_rgba8(139, 92, 246, alpha));
+            paint.set_color(Color::from_rgba8(a.0, a.1, a.2, alpha));
             if let Some(a1) = arc_path(gcx, cy, 5.8, base, sweep, 14) {
                 frame.stroke_path(&a1, &paint, &round_stroke(1.6), transform, None);
             }
-            paint.set_color(Color::from_rgba8(34, 211, 238, alpha));
+            paint.set_color(Color::from_rgba8(h.0, h.1, h.2, alpha));
             if let Some(a2) = arc_path(gcx, cy, 5.8, base + std::f32::consts::PI, sweep, 14) {
                 frame.stroke_path(&a2, &paint, &round_stroke(1.5), transform, None);
             }
         }
         CompactPhase::Acting => {
-            // Opentalk purple-to-lavender 3-chevron glide
+            // Themed 3-chevron glide
+            let colors = crate::theme::palette().colors();
+            let a = opentalk_core::PaletteColors::rgb(colors.accent);
+            let b = opentalk_core::PaletteColors::rgb(colors.accent_alt);
             for i in 0..3 {
                 let p = kf_ping_pong(sec * 1.35 - i as f32 * 0.18);
-                let red = ease(EaseInOutCubic, 124.0, 167.0, p) as u8;
-                let green = ease(EaseInOutCubic, 58.0, 139.0, p) as u8;
-                let blue = ease(EaseInOutCubic, 237.0, 250.0, p) as u8;
+                let red = ease(EaseInOutCubic, a.0 as f32, b.0 as f32, p) as u8;
+                let green = ease(EaseInOutCubic, a.1 as f32, b.1 as f32, p) as u8;
+                let blue = ease(EaseInOutCubic, a.2 as f32, b.2 as f32, p) as u8;
                 let shift = ease(EaseInOutCubic, -0.8, 1.2, p);
                 let cx = gx0 + 5.5 + i as f32 * 6.8 + shift;
                 paint.set_color(Color::from_rgba8(red, green, blue, alpha));
@@ -1436,13 +1442,15 @@ fn paint_compact_notch(
             }
         }
         CompactPhase::Reading | CompactPhase::Watching => {
-            // Opentalk viewport outline + purple scanner beam
-            paint.set_color(Color::from_rgba8(68, 56, 108, (220.0 * alpha_f) as u8));
+            // Themed viewport outline + scanner beam
+            let colors = crate::theme::palette().colors();
+            let a = opentalk_core::PaletteColors::rgb(colors.accent);
+            paint.set_color(Color::from_rgba8(a.0 / 2, a.1 / 2, a.2 / 2, (220.0 * alpha_f) as u8));
             if let Some(vp) = rounded_rect(gx0 + 3.0, cy - 5.5, 22.0, 11.0, 3.0) {
                 frame.stroke_path(&vp, &paint, &round_stroke(1.15), transform, None);
             }
             let scan_x = ease(EaseInOutCubic, gx0 + 5.6, gx0 + 20.6, kf_ping_pong(sec * 0.72));
-            paint.set_color(Color::from_rgba8(139, 92, 246, alpha));
+            paint.set_color(Color::from_rgba8(a.0, a.1, a.2, alpha));
             if let Some(beam) = rounded_rect(scan_x, cy - 3.8, 1.8, 7.6, 0.9) {
                 frame.fill_path(&beam, &paint, FillRule::Winding, transform, None);
             }
@@ -1606,15 +1614,18 @@ fn paint_compact_notch(
             frame.stroke_path(&card, &paint, &Stroke { width: 1.0, ..Default::default() }, transform, None);
         }
 
-        // Crisp purple accent bar on the left edge of the Note card
-        paint.set_color(Color::from_rgba8(139, 92, 246, (235.0 * out_alpha) as u8));
+        // Crisp themed accent bar on the left edge of the Note card
+        let colors = crate::theme::palette().colors();
+        let ac = opentalk_core::PaletteColors::rgb(colors.accent);
+        let ac_alt = opentalk_core::PaletteColors::rgb(colors.accent_alt);
+        paint.set_color(Color::from_rgba8(ac.0, ac.1, ac.2, (235.0 * out_alpha) as u8));
         if let Some(bar) = rounded_rect(card_x + 1.0, card_y + 8.0, 3.0, (card_h - 16.0).max(10.0), 1.5) {
             frame.fill_path(&bar, &paint, FillRule::Winding, transform, None);
         }
 
         // Header dot + "Reply" label on the left of the Note card
         if let Some(dot) = PathBuilder::from_circle(card_x + 15.0, top_y + 20.5, 3.2) {
-            paint.set_color(Color::from_rgba8(167, 139, 250, out_a_u8));
+            paint.set_color(Color::from_rgba8(ac_alt.0, ac_alt.1, ac_alt.2, out_a_u8));
             frame.fill_path(&dot, &paint, FillRule::Winding, transform, None);
         }
         if let Some(fb) = face_bold {
@@ -1626,7 +1637,7 @@ fn paint_compact_notch(
                 lbl_px,
                 ((card_x + 24.0) * scale) as i32,
                 ((top_y + 24.2) * scale) as i32,
-                scale_rgb((167, 139, 250), out_alpha),
+                scale_rgb(ac_alt, out_alpha),
             );
         }
 
@@ -1962,7 +1973,8 @@ fn paint_notch(
     let badge_w = 34. + opentalk_cursor::typography::measure_text(phase, 11. * scale, face) / scale;
     let badge_x = if stop_active { lw - 43. - badge_w } else { lw - 14. - badge_w };
     if !phase.is_empty() {
-        paint.set_color(Color::from_rgba8(139, 92, 246, alpha));
+        let ac = opentalk_core::PaletteColors::rgb(crate::theme::palette().colors().accent);
+        paint.set_color(Color::from_rgba8(ac.0, ac.1, ac.2, alpha));
         let badge = rounded_rect(badge_x, 9.5, badge_w, 21., 8.)?;
         frame.fill_path(&badge, &paint, FillRule::Winding, transform, None);
         // One restrained progress glyph, with a different cadence for action and thought.

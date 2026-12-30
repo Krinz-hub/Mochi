@@ -1,7 +1,7 @@
 use crate::annotate::Ink;
 use crate::panel::{escape_down, pump_messages, Panel};
 use anyhow::Result;
-use opentalk_core::SteeringHub;
+use opentalk_core::{CursorStyle, PaletteColors, SteeringHub, ThemePalette};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
@@ -28,6 +28,12 @@ enum CursorCmd {
     Follow(i32, i32),
     Trace(Vec<Ink>),
     Hold(bool),
+    SetStyle {
+        style: CursorStyle,
+        accent: (u8, u8, u8),
+        accent_alt: (u8, u8, u8),
+        ink: (u8, u8, u8),
+    },
     Hide,
     Shutdown,
 }
@@ -90,6 +96,17 @@ impl CursorAnimator {
     /// Keeps the AI cursor visibly pulsing throughout an active task instead of auto-fading.
     pub fn set_busy(&self, busy: bool) {
         let _ = self.tx.send(CursorCmd::Hold(busy));
+    }
+
+    /// Updates the live AI cursor shape and color scheme without restarting the overlay.
+    pub fn set_style(&self, style: CursorStyle, palette: ThemePalette) {
+        let colors = palette.colors();
+        let _ = self.tx.send(CursorCmd::SetStyle {
+            style,
+            accent: PaletteColors::rgb(colors.accent),
+            accent_alt: PaletteColors::rgb(colors.accent_alt),
+            ink: PaletteColors::rgb(colors.contrast_ink),
+        });
     }
 
     pub fn hide(&self) {
@@ -159,18 +176,51 @@ impl Motion {
 }
 
 /// Time-based presentation used by the live overlay and deterministic captures.
-#[derive(Default)]
 pub struct PointerMotion {
     motion: Option<Motion>,
     last: Option<(Point, Instant)>,
     ink: Vec<Ink>,
     hold: bool,
     label: String,
+    style: CursorStyle,
+    accent: (u8, u8, u8),
+    accent_alt: (u8, u8, u8),
+    badge_ink: (u8, u8, u8),
+}
+
+impl Default for PointerMotion {
+    fn default() -> Self {
+        let colors = ThemePalette::default().colors();
+        Self {
+            motion: None,
+            last: None,
+            ink: Vec::new(),
+            hold: false,
+            label: String::new(),
+            style: CursorStyle::default(),
+            accent: PaletteColors::rgb(colors.accent),
+            accent_alt: PaletteColors::rgb(colors.accent_alt),
+            badge_ink: PaletteColors::rgb(colors.contrast_ink),
+        }
+    }
 }
 
 impl PointerMotion {
     pub fn set_hold(&mut self, hold: bool) {
         self.hold = hold;
+    }
+
+    pub fn set_style(
+        &mut self,
+        style: CursorStyle,
+        accent: (u8, u8, u8),
+        accent_alt: (u8, u8, u8),
+        badge_ink: (u8, u8, u8),
+    ) {
+        self.style = style;
+        self.accent = accent;
+        self.accent_alt = accent_alt;
+        self.badge_ink = badge_ink;
     }
 
     pub fn set_label(&mut self, label: impl Into<String>) {
@@ -287,7 +337,16 @@ impl PointerMotion {
         } else {
             0.
         };
-        let frame = pointer_frame(sample.pulse, sample.velocity, breathe, &self.label)?;
+        let frame = pointer_frame(
+            sample.pulse,
+            sample.velocity,
+            breathe,
+            &self.label,
+            self.style,
+            self.accent,
+            self.accent_alt,
+            self.badge_ink,
+        )?;
         Some((
             sample.pos.0.round() as i32 - TIP,
             sample.pos.1.round() as i32 - TIP,
@@ -340,6 +399,12 @@ fn run_overlay_loop(
                             pending = None;
                         }
                         CursorCmd::Hold(busy) => pointer.set_hold(busy),
+                        CursorCmd::SetStyle {
+                            style,
+                            accent,
+                            accent_alt,
+                            ink,
+                        } => pointer.set_style(style, accent, accent_alt, ink),
                         CursorCmd::Follow(x, y) => pending = Some((x as f32, y as f32)),
                     }
                 }
@@ -403,7 +468,17 @@ fn glide_reaches_target_before_pulse_and_fades_even_without_hide() {
 const CURSOR_SCALE: f32 = if cfg!(target_os = "macos") { 2.0 } else { 1.0 };
 
 /// The hot spot stays at `(TIP, TIP)` even during a press or a turn, with a sleek live pill badge.
-fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str) -> Option<Pixmap> {
+#[allow(clippy::too_many_arguments)]
+fn pointer_frame(
+    pulse: f32,
+    velocity: (f32, f32),
+    breathe: f32,
+    raw_label: &str,
+    style: CursorStyle,
+    accent: (u8, u8, u8),
+    accent_alt: (u8, u8, u8),
+    badge_ink: (u8, u8, u8),
+) -> Option<Pixmap> {
     let pw = (FRAME_W * CURSOR_SCALE).round() as u32;
     let ph = (FRAME_H * CURSOR_SCALE).round() as u32;
     let mut frame = Pixmap::new(pw, ph)?;
@@ -412,34 +487,34 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
     let mut paint = Paint::default();
     paint.anti_alias = true;
 
-    // High-visibility purple halo ring around the click-through AI cursor (Opentalk identity).
-    let outer_r = 22. + 2.2 * breathe;
+    // Luminous themed halo ring around the click-through AI cursor.
+    let outer_r = if style == CursorStyle::Ring { 18. + 2.0 * breathe } else { 22. + 2.2 * breathe };
     let outer_fill_a = (56. + 18. * breathe).clamp(24., 96.) as u8;
     if let Some(outer) = PathBuilder::from_circle(x, y, outer_r) {
-        paint.set_color_rgba8(139, 92, 246, outer_fill_a);
+        paint.set_color_rgba8(accent.0, accent.1, accent.2, outer_fill_a);
         frame.fill_path(&outer, &paint, FillRule::Winding, base_scale, None);
-        paint.set_color_rgba8(167, 139, 250, 225);
+        paint.set_color_rgba8(accent_alt.0, accent_alt.1, accent_alt.2, 225);
         frame.stroke_path(
             &outer,
             &paint,
-            &Stroke { width: 2.0, ..Default::default() },
+            &Stroke { width: if style == CursorStyle::Ring { 2.4 } else { 2.0 }, ..Default::default() },
             base_scale,
             None,
         );
     }
     if let Some(inner) = PathBuilder::from_circle(x, y, 10.5) {
-        paint.set_color_rgba8(139, 92, 246, 104);
+        paint.set_color_rgba8(accent.0, accent.1, accent.2, 104);
         frame.fill_path(&inner, &paint, FillRule::Winding, base_scale, None);
     }
 
-    // Purple click ripple animation.
+    // Themed click ripple animation.
     if pulse > 0. && pulse < 1. {
         let radius = 8. + 26. * (1. - (1. - pulse).powi(2));
         let circle = PathBuilder::from_circle(x, y, radius)?;
         let fade = (1. - pulse).powi(2);
-        paint.set_color_rgba8(139, 92, 246, (88. * fade) as u8);
+        paint.set_color_rgba8(accent.0, accent.1, accent.2, (88. * fade) as u8);
         frame.fill_path(&circle, &paint, FillRule::Winding, base_scale, None);
-        for (width, color) in [(3.4, (139, 92, 246, 150.)), (1.6, (167, 139, 250, 255.))] {
+        for (width, color) in [(3.4, (accent.0, accent.1, accent.2, 150.)), (1.6, (accent_alt.0, accent_alt.1, accent_alt.2, 255.))] {
             paint.set_color_rgba8(color.0, color.1, color.2, (color.3 * fade) as u8);
             frame.stroke_path(
                 &circle,
@@ -451,13 +526,6 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
         }
     }
 
-    // Sleek rounded white cursor arrow pointing accurately at (0, 0), tilted slightly into motion.
-    let path = rounded_polygon_path(&[
-        ((0.0, 0.0), 1.6),
-        ((1.5, 21.5), 2.4),
-        ((6.8, 16.0), 2.0),
-        ((14.5, 16.0), 2.4),
-    ])?;
     let press = (pulse * 2.6).min(1.) * std::f32::consts::PI;
     let scale = 1. - 0.12 * press.sin();
     let angle = (velocity.0 * 0.03).clamp(-0.14, 0.14);
@@ -470,12 +538,66 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
         line_join: tiny_skia::LineJoin::Round,
         ..Default::default()
     };
-    paint.set_color_rgba8(8, 8, 13, 225);
-    frame.stroke_path(&path, &paint, &round_stroke, pose, None);
-    paint.set_color_rgba8(245, 245, 247, 255);
-    frame.fill_path(&path, &paint, FillRule::Winding, pose, None);
 
-    // Sleek purple "Opentalk" / live-action pill badge below-right of the cursor tail.
+    match style {
+        CursorStyle::Rounded => {
+            let path = rounded_polygon_path(&[
+                ((0.0, 0.0), 1.6),
+                ((1.5, 21.5), 2.4),
+                ((6.8, 16.0), 2.0),
+                ((14.5, 16.0), 2.4),
+            ])?;
+            paint.set_color_rgba8(8, 8, 13, 225);
+            frame.stroke_path(&path, &paint, &round_stroke, pose, None);
+            paint.set_color_rgba8(245, 245, 247, 255);
+            frame.fill_path(&path, &paint, FillRule::Winding, pose, None);
+        }
+        CursorStyle::Classic => {
+            let mut pb = PathBuilder::new();
+            pb.move_to(0.0, 0.0);
+            pb.line_to(1.0, 21.0);
+            pb.line_to(6.2, 15.8);
+            pb.line_to(14.0, 15.4);
+            pb.close();
+            let path = pb.finish()?;
+            paint.set_color_rgba8(8, 8, 13, 235);
+            frame.stroke_path(
+                &path,
+                &paint,
+                &Stroke { width: 2.2, line_join: tiny_skia::LineJoin::Miter, ..Default::default() },
+                pose,
+                None,
+            );
+            paint.set_color_rgba8(250, 250, 252, 255);
+            frame.fill_path(&path, &paint, FillRule::Winding, pose, None);
+        }
+        CursorStyle::Ring => {
+            if let Some(ring) = PathBuilder::from_circle(x, y, 7.5 * scale) {
+                paint.set_color_rgba8(8, 8, 13, 210);
+                frame.stroke_path(&ring, &paint, &Stroke { width: 4.0, ..Default::default() }, base_scale, None);
+                paint.set_color_rgba8(248, 246, 242, 255);
+                frame.stroke_path(&ring, &paint, &Stroke { width: 2.2, ..Default::default() }, base_scale, None);
+            }
+            if let Some(dot) = PathBuilder::from_circle(x, y, 2.8 * scale) {
+                paint.set_color_rgba8(accent_alt.0, accent_alt.1, accent_alt.2, 255);
+                frame.fill_path(&dot, &paint, FillRule::Winding, base_scale, None);
+            }
+        }
+        CursorStyle::Diamond => {
+            let path = rounded_polygon_path(&[
+                ((0.0, 0.0), 1.4),
+                ((3.8, 15.5), 1.8),
+                ((10.5, 10.5), 2.0),
+                ((15.5, 3.8), 1.8),
+            ])?;
+            paint.set_color_rgba8(8, 8, 13, 225);
+            frame.stroke_path(&path, &paint, &round_stroke, pose, None);
+            paint.set_color_rgba8(248, 246, 242, 255);
+            frame.fill_path(&path, &paint, FillRule::Winding, pose, None);
+        }
+    }
+
+    // Sleek themed "Opentalk" / live-action pill badge below-right of the cursor tail.
     let font = crate::typography::inter(true);
     let fallback_label = opentalk_core::branding::APP_NAME;
     let badge_text = if raw_label.trim().is_empty() {
@@ -492,9 +614,9 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
     let text_w = crate::typography::measure_text(&shown, font_px, font) / CURSOR_SCALE;
     let bw = (text_w + 14.0).clamp(48.0, FRAME_W - bx - 4.0);
     if let Some(pill) = rounded_pill_path(bx, by, bw, bh, 9.0) {
-        paint.set_color_rgba8(139, 92, 246, 238);
+        paint.set_color_rgba8(accent.0, accent.1, accent.2, 238);
         frame.fill_path(&pill, &paint, FillRule::Winding, base_scale, None);
-        paint.set_color_rgba8(167, 139, 250, 215);
+        paint.set_color_rgba8(accent_alt.0, accent_alt.1, accent_alt.2, 215);
         frame.stroke_path(&pill, &paint, &Stroke { width: 1.0, ..Default::default() }, base_scale, None);
     }
     if let Some(f) = font {
@@ -505,7 +627,7 @@ fn pointer_frame(pulse: f32, velocity: (f32, f32), breathe: f32, raw_label: &str
             font_px,
             ((bx + 7.0) * CURSOR_SCALE).round() as i32,
             ((by + 13.6) * CURSOR_SCALE).round() as i32,
-            (255, 255, 255),
+            badge_ink,
         );
     }
     Some(frame)

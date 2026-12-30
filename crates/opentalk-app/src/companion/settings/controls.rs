@@ -3,6 +3,154 @@ use super::super::*;
 pub(super) fn control_settings(s: &CompanionState, k: &Kit, stack: bool) -> El {
     let line = || if stack { col().w_full().gap(8.) } else { row().w_full().items_center().justify_between().gap(12.) };
     let label_column = || if stack { col().w_full() } else { col().grow(1.).shrink().min_w(0.) };
+    let active_palette = s.cfg_snapshot.theme_palette;
+    let active_cursor = s.cfg_snapshot.cursor_style;
+
+    let mut palette_grid = row().w_full().flex_wrap().gap(8.0);
+    for palette in opentalk_core::ThemePalette::ALL {
+        let colors = palette.colors();
+        let selected = palette == active_palette;
+        let card = col()
+            .key(format!("theme-combo-{}", palette.to_u8()))
+            .role("button")
+            .label(palette.label())
+            .w(if stack { 290.0 } else { 216.0 })
+            .min_h(88.0)
+            .px(12.0)
+            .py(10.0)
+            .gap(6.0)
+            .radius(10.0)
+            .fill(Color::srgb(colors.surface_2))
+            .border(if selected { 1.6 } else { 1.0 }, if selected { Color::srgb(colors.accent) } else { Color::srgb(colors.border_strong) })
+            .hover(Color::srgb(colors.elevated))
+            .on_press(move |s: &mut CompanionState| {
+                s.cfg_snapshot.theme_palette = palette;
+                crate::theme::set_palette(palette);
+                if let Some(deps) = &s.deps {
+                    if let Some(ref cursor) = deps.harness.executor.cursor {
+                        cursor.set_style(s.cfg_snapshot.cursor_style, palette);
+                    }
+                }
+                s.commit_config(true);
+                crate::notch::wake();
+            })
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        row()
+                            .gap(5.0)
+                            .items_center()
+                            .child(el().size(15.0, 15.0).radius(7.5).fill(Color::srgb(colors.accent)))
+                            .child(el().size(15.0, 15.0).radius(7.5).fill(Color::srgb(colors.accent_alt)))
+                            .child(el().size(15.0, 15.0).radius(7.5).fill(Color::srgb(colors.highlight))),
+                    )
+                    .children(selected.then(|| {
+                        pill_badge("Active", Color::srgb(colors.accent))
+                    })),
+            )
+            .child(
+                text(palette.label())
+                    .font(inter_style(12.5, 600.0).lh(16.0))
+                    .color(Color::srgb(colors.text_primary)),
+            )
+            .child(
+                text(palette.subtitle())
+                    .w_full()
+                    .wrap()
+                    .font(inter_style(10.5, 430.0).lh(14.0))
+                    .color(Color::srgb(colors.text_secondary)),
+            );
+        palette_grid = palette_grid.child(card);
+    }
+
+    let style_theme = section_card(
+        "Theme & cursor",
+        col()
+            .w_full()
+            .gap(12.0)
+            .child(
+                col()
+                    .w_full()
+                    .gap(4.0)
+                    .child(
+                        text("Color combinations")
+                            .font(inter_style(13.0, 500.0).lh(16.0))
+                            .color(text_primary()),
+                    )
+                    .child(
+                        text("Warm cozy palettes curated from Sanzo Wada’s A Dictionary of Color Combinations.")
+                            .font(inter_style(11.5, 400.0).lh(15.0))
+                            .color(text_dim())
+                            .wrap(),
+                    ),
+            )
+            .child(palette_grid)
+            .child(el().w_full().h(1.0).fill(border_subtle()))
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(12.0)
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text("AI cursor type")
+                                    .font(inter_style(13.0, 500.0).lh(16.0))
+                                    .color(text_primary()),
+                            )
+                            .child(
+                                text(active_cursor.description())
+                                    .font(inter_style(11.5, 400.0).lh(15.0))
+                                    .color(text_dim())
+                                    .wrap(),
+                            ),
+                    )
+                    .child(
+                        Button::new("Preview cursor")
+                            .variant(ButtonVariant::Neutral)
+                            .control_size(ControlSize::Small)
+                            .on_press(|s: &mut CompanionState| {
+                                if let Some(deps) = &s.deps {
+                                    if let Some(ref cursor) = deps.harness.executor.cursor {
+                                        cursor.set_style(s.cfg_snapshot.cursor_style, s.cfg_snapshot.theme_palette);
+                                        cursor.glide_to(520, 320, 220, opentalk_core::branding::APP_NAME, true);
+                                    }
+                                }
+                            })
+                            .build(k)
+                            .key("btn-preview-cursor"),
+                    ),
+            )
+            .child(
+                SegmentedControl::new(
+                    &["Rounded", "Classic", "Ring", "Diamond"],
+                    Some(active_cursor.to_index()),
+                )
+                .key("seg-cursor-style")
+                .fit()
+                .on_pick(|s: &mut CompanionState, idx: usize, _| {
+                    let style = opentalk_core::CursorStyle::from_index(idx);
+                    s.cfg_snapshot.cursor_style = style;
+                    if let Some(deps) = &s.deps {
+                        if let Some(ref cursor) = deps.harness.executor.cursor {
+                            cursor.set_style(style, s.cfg_snapshot.theme_palette);
+                            cursor.glide_to(520, 320, 220, opentalk_core::branding::APP_NAME, true);
+                        }
+                    }
+                    s.commit_config(true);
+                })
+                .build(k),
+            ),
+    );
+
     let notch_mode_idx = match s.cfg_snapshot.notch_mode {
         NotchMode::Compact => 0,
         NotchMode::Detailed => 1,
@@ -463,5 +611,5 @@ pub(super) fn control_settings(s: &CompanionState, k: &Kit, stack: bool) -> El {
     );
     let self_improve = section_card("Self-improvement", evo_col);
 
-    col().w_full().gap(16.).child(appearance).child(tasks).child(safety).child(self_improve).child(other)
+    col().w_full().gap(16.).child(style_theme).child(appearance).child(tasks).child(safety).child(self_improve).child(other)
 }

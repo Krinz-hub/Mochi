@@ -431,6 +431,7 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
     // macOS permissions are requested smoothly from the guided setup screen and Settings > Permissions
     // instead of firing unprompted system modals before the UI appears.
     let cfg = Arc::new(RwLock::new(AppConfig::load()));
+    theme::set_palette(cfg.read().theme_palette);
     let pointer_config = Arc::clone(&cfg);
     let hub = SteeringHub::new().with_point_reader(move |text| {
         if !opentalk_core::steer::pointing_question(text) || !pointer_config.try_read()?.pointer_context {
@@ -442,6 +443,9 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
     let uia = UiaEngine::start()?;
     let apps = AppCatalog::new_indexed();
     let cursor = CursorAnimator::start(hub.clone(), cfg.read().human_override_enabled).ok();
+    if let Some(ref c) = cursor {
+        c.set_style(cfg.read().cursor_style, cfg.read().theme_palette);
+    }
     let providers = ProviderEngine::new();
     providers.set_startup_notify(|| notch::wake());
     let watcher = UiaEventWatcher::start(

@@ -4,50 +4,62 @@
 //! the companion app, settings window, onboarding, and dev component showcase
 //! reads from this single module.
 
+use opentalk_core::ThemePalette;
 use rune::{Color, TextStyle};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-// ── Color Palette Tokens ───────────────────────────────────────────────────────
-pub const BG: u32 = 0x08080D; // Background
-pub const SURFACE_1: u32 = 0x0F0F13; // Primary surface
-pub const SURFACE_2: u32 = 0x16161D; // Secondary surface
-pub const SURFACE_ELEVATED: u32 = 0x1C1C26; // Elevated surface
-pub const HOVER: u32 = 0x22222E; // Subtle interactive hover
-pub const BORDER: u32 = 0x262632; // Thin low-contrast border
-pub const BORDER_STRONG: u32 = 0x363648; // Focus / emphasized border
+static ACTIVE_PALETTE: AtomicU8 = AtomicU8::new(0);
 
-pub const PURPLE: u32 = 0x8B5CF6; // Primary purple
-pub const PURPLE_ALT: u32 = 0xA78BFA; // Secondary purple
-pub const CYAN: u32 = 0x22D3EE; // Accent cyan
+pub fn set_palette(palette: ThemePalette) {
+    ACTIVE_PALETTE.store(palette.to_u8(), Ordering::Relaxed);
+}
 
-pub const TEXT_PRIMARY: u32 = 0xF5F5F7; // Primary text
-pub const TEXT_SECONDARY: u32 = 0xA1A1AA; // Secondary text
-pub const TEXT_MUTED: u32 = 0x71717A; // Muted text
+pub fn palette() -> ThemePalette {
+    ThemePalette::from_u8(ACTIVE_PALETTE.load(Ordering::Relaxed))
+}
+
+// ── Default Color Palette Constants (Midnight Violet) ─────────────────────────
+#[allow(dead_code)] pub const BG: u32 = 0x08080D;
+#[allow(dead_code)] pub const SURFACE_1: u32 = 0x0F0F13;
+#[allow(dead_code)] pub const SURFACE_2: u32 = 0x16161D;
+#[allow(dead_code)] pub const SURFACE_ELEVATED: u32 = 0x1C1C26;
+#[allow(dead_code)] pub const HOVER: u32 = 0x22222E;
+#[allow(dead_code)] pub const BORDER: u32 = 0x262632;
+#[allow(dead_code)] pub const BORDER_STRONG: u32 = 0x363648;
+
+#[allow(dead_code)] pub const PURPLE: u32 = 0x8B5CF6;
+#[allow(dead_code)] pub const PURPLE_ALT: u32 = 0xA78BFA;
+#[allow(dead_code)] pub const CYAN: u32 = 0x22D3EE;
+
+#[allow(dead_code)] pub const TEXT_PRIMARY: u32 = 0xF5F5F7;
+#[allow(dead_code)] pub const TEXT_SECONDARY: u32 = 0xA1A1AA;
+#[allow(dead_code)] pub const TEXT_MUTED: u32 = 0x71717A;
 
 pub const SUCCESS: u32 = 0x22C55E; // Success
 pub const WARNING: u32 = 0xF59E0B; // Warning
 pub const ERROR: u32 = 0xEF4444; // Error
 
-pub fn bg() -> Color { Color::srgb(BG) }
-pub fn surface() -> Color { Color::srgb(SURFACE_1) }
-pub fn surface_2() -> Color { Color::srgb(SURFACE_2) }
-pub fn elevated() -> Color { Color::srgb(SURFACE_ELEVATED) }
-pub fn hover() -> Color { Color::srgb(HOVER) }
-pub fn border() -> Color { Color::srgb(BORDER) }
-pub fn border_strong() -> Color { Color::srgb(BORDER_STRONG) }
+pub fn bg() -> Color { Color::srgb(palette().colors().bg) }
+pub fn surface() -> Color { Color::srgb(palette().colors().surface_1) }
+pub fn surface_2() -> Color { Color::srgb(palette().colors().surface_2) }
+pub fn elevated() -> Color { Color::srgb(palette().colors().elevated) }
+pub fn hover() -> Color { Color::srgb(palette().colors().hover) }
+pub fn border() -> Color { Color::srgb(palette().colors().border) }
+pub fn border_strong() -> Color { Color::srgb(palette().colors().border_strong) }
 
-pub fn purple() -> Color { Color::srgb(PURPLE) }
-pub fn purple_alt() -> Color { Color::srgb(PURPLE_ALT) }
-pub fn cyan() -> Color { Color::srgb(CYAN) }
+pub fn purple() -> Color { Color::srgb(palette().colors().accent) }
+pub fn purple_alt() -> Color { Color::srgb(palette().colors().accent_alt) }
+pub fn cyan() -> Color { Color::srgb(palette().colors().highlight) }
 
-pub fn text_primary() -> Color { Color::srgb(TEXT_PRIMARY) }
-pub fn text_secondary() -> Color { Color::srgb(TEXT_SECONDARY) }
-pub fn text_muted() -> Color { Color::srgb(TEXT_MUTED) }
+pub fn text_primary() -> Color { Color::srgb(palette().colors().text_primary) }
+pub fn text_secondary() -> Color { Color::srgb(palette().colors().text_secondary) }
+pub fn text_muted() -> Color { Color::srgb(palette().colors().text_muted) }
 
 pub fn success() -> Color { Color::srgb(SUCCESS) }
 pub fn warning() -> Color { Color::srgb(WARNING) }
 pub fn error() -> Color { Color::srgb(ERROR) }
 
-pub fn contrast_ink() -> Color { Color::srgb(0xFFFFFF) }
+pub fn contrast_ink() -> Color { Color::srgb(palette().colors().contrast_ink) }
 
 // ── Radius & Spacing Tokens ───────────────────────────────────────────────────
 pub const R_SM: f32 = 6.0;
