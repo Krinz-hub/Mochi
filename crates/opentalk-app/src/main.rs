@@ -428,12 +428,8 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
         return Ok(());
     };
     updates::cleanup_stale();
-    // Both calls show the system prompt once. The timeline reports a missing permission.
-    #[cfg(target_os = "macos")]
-    {
-        opentalk_uia::ax::request_access();
-        opentalk_cursor::screenshot::request_screen_recording();
-    }
+    // macOS permissions are requested smoothly from the guided setup screen and Settings > Permissions
+    // instead of firing unprompted system modals before the UI appears.
     let cfg = Arc::new(RwLock::new(AppConfig::load()));
     let pointer_config = Arc::clone(&cfg);
     let hub = SteeringHub::new().with_point_reader(move |text| {

@@ -25,7 +25,7 @@ mod platform;
 mod platform;
 
 #[cfg(unix)]
-pub use platform::attach;
+pub use platform::{attach, try_attach};
 #[cfg(target_os = "linux")]
 pub use platform::control;
 pub use platform::{rebind, registered, release_shortcut, wake};

@@ -5,7 +5,7 @@ use crate::companion::CompanionState;
 use opentalk_cursor::panel::Panel;
 pub use control::control;
 use parking_lot::Mutex;
-use rune::{AppHandle, Shortcut, ShortcutId, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use rune::{AppHandle, Shortcut, ShortcutError, ShortcutId, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 static PANEL: OnceLock<Panel> = OnceLock::new();
 pub(super) use opentalk_cursor::panel::escape_down;
@@ -204,18 +204,19 @@ fn parse_hotkey(spec: &str) -> Result<Shortcut> {
 }
 
 /// Global shortcuts need Rune's running event loop, so the companion hands over its handle.
-pub fn attach(handle: AppHandle<CompanionState>) {
+/// Returns `false` if Rune's event loop has not started yet so windowless callers can retry.
+pub fn try_attach(handle: AppHandle<CompanionState>) -> bool {
     let hotkeys = state_slot()
         .lock()
         .as_ref()
         .map(|st| st.shared.config.read().hotkeys.clone());
     let hotkeys = hotkeys.unwrap_or_default();
     let (chord, lens) = (hotkeys.toggle_notch, hotkeys.dive_lens);
-    if !parse_hotkey(&lens).is_ok_and(|key| {
-        handle
-            .register_shortcut(key, |_, _| send(Input::Lens))
-            .is_ok()
-    }) {
+    if let Ok(key) = parse_hotkey(&lens) {
+        if matches!(handle.register_shortcut(key, |_, _| send(Input::Lens)), Err(ShortcutError::NotRunning)) {
+            return false;
+        }
+    } else {
         tracing::debug!("Dive Lens shortcut {lens} unavailable.");
     }
     *HOTKEY.lock() = Some((handle, None));
@@ -224,6 +225,12 @@ pub fn attach(handle: AppHandle<CompanionState>) {
             "Shortcut {chord} unavailable ({e}). Click the notch or change it in Controls."
         );
     }
+    true
+}
+
+/// Global shortcuts need Rune's running event loop, so the companion hands over its handle.
+pub fn attach(handle: AppHandle<CompanionState>) {
+    let _ = try_attach(handle);
 }
 
 pub fn registered() -> bool {

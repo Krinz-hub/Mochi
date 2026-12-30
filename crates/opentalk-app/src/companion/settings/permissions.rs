@@ -5,20 +5,20 @@ use std::process::Command;
 /// Matches `CFBundleIdentifier` in `scripts/Info.plist`.
 const BUNDLE_ID: &str = opentalk_core::branding::BUNDLE_ID;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Access {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::companion) enum Access {
     Allowed,
     NotAsked,
     Off,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Permissions {
-    screen: Access,
-    accessibility: Access,
-    microphone: Access,
+    pub(in crate::companion) screen: Access,
+    pub(in crate::companion) accessibility: Access,
+    pub(in crate::companion) microphone: Access,
     /// Access belongs to the terminal when the bare binary runs, so only the app can reset its own.
-    bundled: bool,
+    pub(in crate::companion) bundled: bool,
 }
 
 impl Permissions {
@@ -42,34 +42,51 @@ impl Permissions {
         }
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn preview_setup() -> Self {
+        Self {
+            screen: Access::Off,
+            accessibility: Access::Off,
+            microphone: Access::NotAsked,
+            bundled: true,
+        }
+    }
+
     /// The microphone is left out because typed tasks work without it.
-    fn missing(&self) -> usize {
+    pub(in crate::companion) fn missing(&self) -> usize {
         [self.screen, self.accessibility].iter().filter(|a| **a != Access::Allowed).count()
+    }
+
+    pub(in crate::companion) fn granted_count(&self) -> usize {
+        [self.screen, self.accessibility, self.microphone]
+            .iter()
+            .filter(|a| **a == Access::Allowed)
+            .count()
     }
 }
 
-struct Item {
-    title: &'static str,
-    purpose: &'static str,
+pub(in crate::companion) struct Item {
+    pub(in crate::companion) title: &'static str,
+    pub(in crate::companion) purpose: &'static str,
     /// Service name for `tccutil`.
-    service: &'static str,
+    pub(in crate::companion) service: &'static str,
     /// Section of Privacy & Security in System Settings.
-    pane: &'static str,
+    pub(in crate::companion) pane: &'static str,
 }
 
-const SCREEN: Item = Item {
+pub(in crate::companion) const SCREEN: Item = Item {
     title: "Screen Recording",
     purpose: "Required to see the screen and take screenshots.",
     service: "ScreenCapture",
     pane: "Privacy_ScreenCapture",
 };
-const ACCESSIBILITY: Item = Item {
+pub(in crate::companion) const ACCESSIBILITY: Item = Item {
     title: "Accessibility",
     purpose: "Required to read apps, click and type.",
     service: "Accessibility",
     pane: "Privacy_Accessibility",
 };
-const MICROPHONE: Item = Item {
+pub(in crate::companion) const MICROPHONE: Item = Item {
     title: "Microphone",
     purpose: "Only needed for spoken commands.",
     service: "Microphone",
@@ -84,15 +101,50 @@ fn run(command: &mut Command) -> Result<(), String> {
     }
 }
 
-fn open_settings(s: &mut CompanionState, item: &Item) {
+pub(in crate::companion) fn open_settings(s: &mut CompanionState, item: &Item) {
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{}", item.pane);
     if let Err(e) = run(Command::new("/usr/bin/open").arg(url)) {
         s.toast = Some(format!("System Settings did not open: {e}"));
     }
 }
 
+/// Triggers the native macOS permission request without blocking the UI thread, and opens
+/// the matching System Settings pane when manual toggling is needed.
+pub(in crate::companion) fn request_access(s: &mut CompanionState, item: &'static Item) {
+    let handle = s.app_handle.clone();
+    let runtime = s.deps.as_ref().map(|d| d.runtime.clone());
+    let service = item.service;
+    let pane = item.pane;
+
+    if let Some(rt) = runtime {
+        rt.spawn_blocking(move || {
+            let needs_settings = match service {
+                "ScreenCapture" => !opentalk_cursor::screenshot::request_screen_recording(),
+                "Accessibility" => !opentalk_uia::ax::request_access(),
+                "Microphone" => {
+                    if opentalk_voice::microphone_access().is_none() {
+                        opentalk_voice::ask_for_microphone();
+                    }
+                    opentalk_voice::microphone_access() == Some(false)
+                }
+                _ => true,
+            };
+            let fresh = Permissions::check();
+            if needs_settings {
+                let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
+                let _ = run(Command::new("/usr/bin/open").arg(url));
+            }
+            if let Some(h) = handle {
+                h.update(move |st, _| st.permissions = fresh);
+            }
+        });
+    } else {
+        open_settings(s, item);
+    }
+}
+
 /// Forgets the saved choice, which macOS keeps for an older build even when the switch looks on.
-fn reset(s: &mut CompanionState, item: &Item) {
+pub(in crate::companion) fn reset(s: &mut CompanionState, item: &Item) {
     s.toast = Some(match run(Command::new("/usr/bin/tccutil").args(["reset", item.service, BUNDLE_ID])) {
         Ok(()) => format!("{} was reset. Quit and reopen Opentalk, then allow access.", item.title),
         Err(e) => format!("{} could not be reset: {e}", item.title),

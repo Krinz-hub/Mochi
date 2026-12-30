@@ -1730,6 +1730,15 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
     let app = app.transparent(true).window_backdrop(rune::WindowBackdrop::Blur);
     #[cfg(target_os = "macos")]
     let app = app.transparent(true);
+    let show_first_run = !welcome_marker().is_file();
+    let start_hidden = deps.start_in_background && !show_first_run;
+    let app = if start_hidden {
+        // Never create or paint the full Companion window on background launch:
+        // eliminates the brief desktop flash while keeping the tray and floating notch live.
+        app.windowless()
+    } else {
+        app
+    };
     let handle = app.handle();
     {
         // Refresh the companion as startup guards enter and leave, even while idle.
@@ -1739,35 +1748,35 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
             startup_handle.update(|_, _| {});
         });
     }
-    let ready_handle = handle.clone();
     let init_handle = handle.clone();
     let init_deps = Arc::clone(&deps);
-    let ready_deps = Arc::clone(&deps);
-
-    app.init(move || CompanionState::from_deps(Arc::clone(&init_deps), Some(init_handle.clone())))
-        .on_ready(move |_| {
-            #[cfg(windows)]
-            apply_window_icon_from_exe();
-            if ready_deps.start_in_background {
-                if crate::notch::tray_ready() {
-                    ready_handle.hide();
-                } else {
-                    // Tray icon registers asynchronously on the notch thread; wait briefly and hide once up.
-                    let hide_handle = ready_handle.clone();
-                    ready_deps.runtime.spawn(async move {
-                        for _ in 0..30 {
-                            tokio::time::sleep(Duration::from_millis(50)).await;
-                            if crate::notch::tray_ready() {
-                                hide_handle.hide();
-                                break;
-                            }
-                        }
-                    });
-                }
+    let workers_started = Arc::new(AtomicBool::new(false));
+    let start_workers = {
+        let workers_started = Arc::clone(&workers_started);
+        let ready_handle = handle.clone();
+        let ready_deps = Arc::clone(&deps);
+        move || {
+            if workers_started.swap(true, Ordering::SeqCst) {
+                return;
             }
             #[cfg(unix)]
-            crate::notch::attach(ready_handle.clone());
-            if !welcome_marker().is_file() {
+            {
+                let attach_handle = ready_handle.clone();
+                if start_hidden {
+                    // Rune's global shortcut hook comes online once `app.run()` enters its event loop.
+                    ready_deps.runtime.spawn(async move {
+                        for _ in 0..80 {
+                            if crate::notch::try_attach(attach_handle.clone()) {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
+                    });
+                } else {
+                    crate::notch::attach(attach_handle);
+                }
+            }
+            if show_first_run {
                 let intro = ready_handle.clone();
                 ready_deps.runtime.spawn(async move {
                     let start = std::time::Instant::now();
@@ -1776,6 +1785,27 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                         intro.update(move |s, _| s.intro_seconds = seconds);
                         if seconds >= 1.45 { break; }
                         tokio::time::sleep(Duration::from_millis(16)).await;
+                    }
+                });
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // Auto-refresh macOS permissions while the user is on the setup step or Permissions settings.
+                let perm_handle = ready_handle.clone();
+                ready_deps.runtime.spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        let (tx, should_poll) = tokio::sync::oneshot::channel();
+                        perm_handle.update(move |s, _| {
+                            let active = s.setup_page == Some(1)
+                                || (s.tab == ActiveTab::Models && s.settings_page == 5);
+                            let _ = tx.send((active, s.permissions));
+                        });
+                        let Ok((true, current)) = should_poll.await else { continue };
+                        let fresh = settings::permissions::Permissions::check();
+                        if fresh != current {
+                            perm_handle.update(move |s, _| s.permissions = fresh);
+                        }
                     }
                 });
             }
@@ -1913,6 +1943,19 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                     was_running = running;
                 }
             });
+        }
+    };
+
+    if start_hidden {
+        start_workers();
+    }
+    let ready_workers = start_workers;
+
+    app.init(move || CompanionState::from_deps(Arc::clone(&init_deps), Some(init_handle.clone())))
+        .on_ready(move |_| {
+            #[cfg(windows)]
+            apply_window_icon_from_exe();
+            ready_workers();
         })
         .run();
 }
@@ -1933,12 +1976,17 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
     let mut state = CompanionState::preview_demo();
     state.tab = tab;
     match screen {
-        "welcome" => state.setup_page = Some(0),
-        "setup" => {state.setup_page = Some(1); state.voice_ui.ready = false; state.voice_ui.listening = false;}
-        "ready" => state.setup_page = Some(2),
+        "welcome" => { state.intro_seconds = 3.; state.setup_page = Some(0); }
+        #[cfg(target_os = "macos")]
+        "permissions-setup" => {
+            state.setup_page = Some(1);
+            state.permissions = settings::permissions::Permissions::preview_setup();
+        }
+        "setup" => { state.setup_page = Some(2); state.voice_ui.ready = false; state.voice_ui.listening = false; }
+        "ready" => state.setup_page = Some(3),
         "fresh" => {
-            state.setup_page = Some(2);
-            for p in &mut state.providers {p.installed = false; p.signed_in = None;}
+            state.setup_page = Some(3);
+            for p in &mut state.providers { p.installed = false; p.signed_in = None; }
         }
         "outdated" | "outdated-model" | "outdated-providers" => {
             for p in state.providers.iter_mut().filter(|p| p.kind != ProviderKind::Claude) {
@@ -1953,7 +2001,7 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
                 });
             }
             if screen == "outdated" {
-                state.setup_page = Some(2);
+                state.setup_page = Some(3);
             } else {
                 state.tab = ActiveTab::Models;
                 state.settings_page = if screen == "outdated-model" { 0 } else { 3 };
@@ -2621,5 +2669,39 @@ mod tests {
         );
         rt.click("sidebar-developer");
         assert!(rt.state.toast.as_deref().is_some_and(|t| t.contains("Opentalk") && t.contains("dev")));
+    }
+
+    #[test]
+    fn first_run_onboarding_walks_showcase_permissions_voice_and_finish() {
+        let mut state = CompanionState::preview_demo();
+        state.setup_page = Some(0);
+        state.intro_seconds = 3.;
+        #[cfg(target_os = "macos")]
+        {
+            state.permissions = settings::permissions::Permissions::preview_setup();
+        }
+        let mut rt = preview_runtime(state, (1140., 720.), 1.);
+        rt.frame(0.);
+        assert!(rt.find("intro-go").is_some());
+        rt.click("intro-go");
+        rt.frame(0.1);
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(rt.state.setup_page, Some(1));
+            assert!(rt.find("setup-perm-ScreenCapture").is_some());
+            assert!(rt.find("setup-perm-enable-ScreenCapture").is_some());
+            assert!(rt.find("setup-perm-allow-Microphone").is_some());
+            rt.click("permissions-next");
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.state.setup_page, Some(2));
+        assert!(rt.find("voice-next").is_some());
+        rt.click("voice-next");
+        rt.frame(0.1);
+        assert_eq!(rt.state.setup_page, Some(3));
+        assert!(rt.find("finish").is_some());
+        rt.click("intro-back");
+        rt.frame(0.1);
+        assert_eq!(rt.state.setup_page, Some(2));
     }
 }

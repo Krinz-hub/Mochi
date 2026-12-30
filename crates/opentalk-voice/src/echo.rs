@@ -135,7 +135,7 @@ pub(crate) fn microphone_allowed() -> bool {
 
 /// Asks for the microphone if macOS has not asked yet, and waits for the answer. Opening the
 /// microphone asks too, but then `microphone_access` keeps saying `None` until the app restarts.
-pub(crate) fn ask_for_microphone() {
+pub fn ask_for_microphone() {
     if microphone_access().is_some() || !explains_microphone() {
         return;
     }
