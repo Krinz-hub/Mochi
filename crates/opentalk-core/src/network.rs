@@ -4,11 +4,12 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const DEGRADED_RTT_MS: u64 = 350;
-const SEVERE_JITTER_MS: u64 = 280;
-const PROBE_TIMEOUT_MS: u64 = 1400;
+const DEGRADED_RTT_MS: u64 = 650;
+const SEVERE_JITTER_MS: u64 = 450;
+const LOSS_DEGRADED_RTT_MS: u64 = 350;
+const PROBE_TIMEOUT_MS: u64 = 2000;
 const FALLBACK_PROBE_TIMEOUT_MS: u64 = 2500;
-const MAX_RTT_HISTORY: usize = 8;
+const MAX_RTT_HISTORY: usize = 6;
 
 /// Standard HTTPS hostnames used only when raw DNS-over-HTTPS IPs (`1.1.1.1:443`, `8.8.8.8:443`)
 /// are blocked by an ISP, firewall, VPN, or IPv6-only/NAT64 network.
@@ -478,16 +479,25 @@ impl NetworkMonitor {
 
         let failed = total_probes.saturating_sub(ok_rtts.len());
         let loss_pct = ((failed * 100) / total_probes.max(1)) as u8;
-        let jitter = if guard.recent_rtts_ms.len() >= 2 {
-            let min_h = *guard.recent_rtts_ms.iter().min().unwrap_or(&best_rtt);
-            let max_h = *guard.recent_rtts_ms.iter().max().unwrap_or(&best_rtt);
+        let recent_window = guard
+            .recent_rtts_ms
+            .iter()
+            .rev()
+            .take(4)
+            .copied()
+            .collect::<Vec<_>>();
+        let jitter = if recent_window.len() >= 2 {
+            let min_h = *recent_window.iter().min().unwrap_or(&best_rtt);
+            let max_h = *recent_window.iter().max().unwrap_or(&best_rtt);
             max_h.saturating_sub(min_h)
         } else {
             0
         };
 
-        if best_rtt >= DEGRADED_RTT_MS || loss_pct > 0 || jitter >= SEVERE_JITTER_MS {
-            let detail = if loss_pct > 0 {
+        let high_loss_degraded = loss_pct > 0 && best_rtt >= LOSS_DEGRADED_RTT_MS;
+        let sustained_jitter = best_rtt >= 180 && jitter >= SEVERE_JITTER_MS;
+        if best_rtt >= DEGRADED_RTT_MS || high_loss_degraded || sustained_jitter {
+            let detail = if high_loss_degraded {
                 "packet loss detected".to_string()
             } else if best_rtt >= DEGRADED_RTT_MS {
                 "high latency".to_string()
@@ -767,6 +777,21 @@ mod tests {
             snap.status
         );
         assert!(snap.notch_badge().is_none());
+    }
+
+    #[test]
+    fn single_old_spike_or_blocked_peer_does_not_flag_slow_internet() {
+        let mon = NetworkMonitor::new();
+        // One wake-up spike followed by fast probes recovers cleanly to Healthy.
+        let _ = mon.apply_probe_outcome(&[520, 540], 2);
+        let recovered = mon.apply_probe_outcome(&[65, 80], 2);
+        assert!(recovered.is_healthy(), "got {:?}", recovered.status);
+        assert!(recovered.notch_badge().is_none());
+
+        // One blocked/timed-out probe while the other endpoint replies fast stays Healthy.
+        let one_peer = mon.apply_probe_outcome(&[72], 2);
+        assert!(one_peer.is_healthy(), "got {:?}", one_peer.status);
+        assert!(one_peer.notch_badge().is_none());
     }
 
     #[tokio::test]
