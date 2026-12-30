@@ -19,7 +19,7 @@ Dark-mode-only native desktop interface inspired by macOS, Linear, and Raycast. 
   </a>
 </p>
 
-[Download](#-download-v500) · [Features](#-key-features) · [Architecture](#-architecture) · [Design Tokens](#-design-tokens) · [Build & Run](#-build-and-run) · [Status](#-implementation-status)
+[Download](#-download-v500) · [Screenshots](#-screenshots) · [Features](#-key-features) · [Architecture](#-architecture) · [Design Tokens](#-design-tokens) · [Build & Run](#-build-and-run) · [Status](#-implementation-status)
 
 </div>
 
@@ -47,6 +47,26 @@ Grab the latest pre-built binaries from the [Opentalk v5.0.0 release page](https
 
 ---
 
+## 📸 Screenshots
+
+### Floating Dynamic Notch
+
+<div align="center">
+  <img src="assets/screenshots/notch.png" width="560" alt="Opentalk Floating Dynamic Notch" />
+</div>
+
+### First-Time Setup (macOS)
+
+| 1 · Welcome & Setup Showcase | 2 · Quick macOS Permissions |
+| :---: | :---: |
+| <img src="assets/screenshots/setup-1-welcome.png" width="440" alt="Step 1 — Welcome and Setup Showcase" /> | <img src="assets/screenshots/setup-2-permissions.png" width="440" alt="Step 2 — Quick macOS Permissions" /> |
+| **3 · On-Device Voice Setup** | **4 · Connect Provider & Finish** |
+| <img src="assets/screenshots/setup-3-voice.png" width="440" alt="Step 3 — On-Device Voice Setup" /> | <img src="assets/screenshots/setup-4-connect.png" width="440" alt="Step 4 — Connect Provider and Finish" /> |
+
+> After setup, Opentalk launches silently to the floating notch with zero desktop window flash. Replay onboarding anytime from **Settings → Voice → Review setup**.
+
+---
+
 ## ✨ Overview
 
 Opentalk combines a native Rust computer-use engine with a Rune GPU-rendered companion app, floating **Dynamic Notch** command bar, transparent AI cursor & screen annotation overlays, and real-time voice steering.
@@ -59,7 +79,7 @@ Centralized branding lives in [`crates/opentalk-core/src/branding.rs`](crates/op
 
 - **Dynamic Notch Command Bar** — Floating assistant bar with purple → violet → cyan voice waveforms, live phase indicators (`Idle`, `Listening`, `Thinking`, `Acting`, `Completed`), stop/hide controls, and an expandable reply drawer.
 - **AI Cursor Overlay** — Smooth white AI cursor with a permanent purple halo ring and click ripple animation (`crates/opentalk-cursor/src/overlay.rs`).
-- **Native Companion App** — Dark-mode workspace featuring a sidebar, recent tasks, active model card, developer footer, confirmation/approval dialogs, system tray / menu bar integration, and 3-step onboarding.
+- **Native Companion App** — Dark-mode workspace featuring a sidebar, recent tasks, active model card, developer footer, confirmation/approval dialogs, system tray / menu bar integration, and guided 4-step macOS onboarding (3 steps on Windows/Linux).
 - **Floating Command Bar Home** — Instant `Tell me what to do...` input with live purple waveform feedback and real-state status strip.
 - **Task Execution Timeline** — Summary and details views with timestamps, durations, copy actions, and color-coded step cards.
 - **Complete Settings Suite** — Dedicated views for **Model**, **Voice**, **Controls**, **Providers**, **Updates**, **Permissions** (macOS), **Shortcuts**, and **About**.
@@ -144,6 +164,8 @@ Render headless PNG previews of every view — including the development-only co
 ./target/debug/opentalk snap --out shortcuts.png --tab shortcuts
 ./target/debug/opentalk snap --out about.png --tab about
 ./target/debug/opentalk snap --out welcome.png --tab welcome
+./target/debug/opentalk snap --out permissions-setup.png --tab permissions-setup
+./target/debug/opentalk snap --out notch.png --tab notch
 ```
 
 </details>
@@ -161,7 +183,7 @@ Render headless PNG previews of every view — including the development-only co
 - White AI cursor overlay with permanent purple halo ring and click ripple animation.
 - Task execution timeline (summary & details views with timestamps, durations, copy actions, and color-coded step cards).
 - Settings pages: **Model**, **Voice**, **Controls**, **Providers**, **Updates**, **Permissions** (macOS), **Shortcuts**, and **About**.
-- Confirmation/approval dialog, system tray / menu bar integration, and 3-step onboarding.
+- Confirmation/approval dialog, system tray / menu bar integration, and guided 4-step macOS onboarding (3 steps on Windows/Linux) with live permission auto-polling and zero-flash windowless startup.
 - Development-only component showcase (`--tab showcase`).
 
 ### 🚧 Platform-dependent / not yet built
