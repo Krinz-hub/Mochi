@@ -1,6 +1,6 @@
 # Linux
 
-Open Agent runs as a regular user in a graphical session. The Rust companion embeds Python helpers that use the system GTK and AT-SPI libraries. Use the same user and D-Bus session as the apps you want to control. Running with sudo can put the agent on the wrong bus.
+Opentalk runs as a regular user in a graphical session. The Rust companion embeds Python helpers that use the system GTK and AT-SPI libraries. Use the same user and D-Bus session as the apps you want to control. Running with sudo can put the agent on the wrong bus.
 
 ## Install
 
@@ -33,28 +33,28 @@ Other distributions can supply equivalent packages. For Wayland, add the compone
 
 ```sh
 python3 -I -c 'import gi,cairo,dbus; gi.require_version("Gtk","3.0"); from gi.repository import Gtk,Atspi'
-cargo build --locked --release -p openagent-app
+cargo build --locked --release -p opentalk-app
 ./scripts/install-linux.sh
-~/.local/bin/openagent gui
+~/.local/bin/opentalk gui
 ```
 
-The installer adds a per-user desktop entry and icon. A packaged binary can also be passed as the script's first argument. Only the executable installed at `~/.local/bin/openagent` participates in in-place updates. The Linux workflow produces build artifacts. Maintainers must attach the matching binary and any required signature to a GitHub release for the updater to find them. On older glibc systems build locally.
+The installer adds a per-user desktop entry and icon. A packaged binary can also be passed as the script's first argument. Only the executable installed at `~/.local/bin/opentalk` participates in in-place updates. The Linux workflow produces build artifacts. Maintainers must attach the matching binary and any required signature to a GitHub release for the updater to find them. On older glibc systems build locally.
 
 ## Desktop integration
 
 | Session | Capture and input | Navigation |
 | --- | --- | --- |
-| Hyprland | Install grim and gtk-layer-shell. Uses Wayland virtual pointer and keyboard protocols. | hyprctl provides window geometry, focus, tiling, move, resize, workspace and monitor dispatch. Minimize parks the window on `special:openagent`. Restore brings it to the active workspace. |
+| Hyprland | Install grim and gtk-layer-shell. Uses Wayland virtual pointer and keyboard protocols. | hyprctl provides window geometry, focus, tiling, move, resize, workspace and monitor dispatch. Minimize parks the window on `special:opentalk`. Restore brings it to the active workspace. |
 | Niri | grim, gtk-layer-shell and virtual input protocols | niri msg provides window focus, close, column/window move, swap, resize, floating, workspace and monitor dispatch |
 | Sway | grim, gtk-layer-shell and virtual input protocols | swaymsg for workspace, tile, floating and resize actions |
 | Plasma Wayland | KDE portal, PipeWire, GStreamer and gtk-layer-shell | KWin global actions for available workspace and window operations. Alt+F1 opens the launcher where configured. |
 | GNOME Wayland | GNOME portal, PipeWire, GStreamer and XWayland for overlays | Shell shortcuts including Super+A, workspace bindings and directional snapping. A tray host needs an extension on some desktops. |
 | X11 including Xfce, Cinnamon, MATE, Plasma and i3 | GDK, XTest and a compositing window manager for transparency | wmctrl and xprop for EWMH window managers, i3-msg on i3 |
-| Other Wayland compositors | Remote Desktop and ScreenCast portals by default. Set `OPENAGENT_WLR=1` for compositors exposing both virtual input protocols and grim capture. | Depends on the window manager and bindings. |
+| Other Wayland compositors | Remote Desktop and ScreenCast portals by default. Set `OPENTALK_WLR=1` for compositors exposing both virtual input protocols and grim capture. | Depends on the window manager and bindings. |
 
 Portal sessions need the desktop's xdg-desktop-portal backend, Python D-Bus, the GStreamer and GstApp introspection bindings, videoconvert and the pipewiresrc plugin. On Debian/Ubuntu these include `gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-pipewire`. Share the primary monitor and grant keyboard and pointer access when prompted. One shared monitor is supported per session. Declining sharing disables those operations. Some Wayland desktops do not expose global pointer position or absolute window geometry. This limits pointer restoration, Dive Lens, region capture and coordinate targeting. Window focus, stacking and precise pixel resizing depend on compositor support. Use accessible controls when available.
 
-The agent reads AT-SPI controls from applications that publish them. Enable desktop accessibility if `openagent uia-dump` returns an empty tree. Chromium-based applications may need their accessibility option enabled. Native clipboard support uses Wayland data control where available and otherwise needs the XWayland clipboard bridge. Text fallback uses the clipboard and Ctrl+V.
+The agent reads AT-SPI controls from applications that publish them. Enable desktop accessibility if `opentalk uia-dump` returns an empty tree. Chromium-based applications may need their accessibility option enabled. Native clipboard support uses Wayland data control where available and otherwise needs the XWayland clipboard bridge. Text fallback uses the clipboard and Ctrl+V.
 
 ## Independent cursor
 
@@ -105,21 +105,21 @@ Try “switch to workspace 3”, “move this window to workspace 2”, “move 
 The companion requests the configured shortcuts through Rune. When the compositor reserves shortcuts, bind the following commands in desktop settings or your compositor config. They communicate with the running app through its private runtime socket.
 
 ```sh
-~/.local/bin/openagent control toggle-mic
-~/.local/bin/openagent control lens
-~/.local/bin/openagent control stop
+~/.local/bin/opentalk control toggle-mic
+~/.local/bin/opentalk control lens
+~/.local/bin/opentalk control stop
 ```
 
 On Wayland, bind a stop shortcut before running tasks. Global Esc detection is available on X11. The notch and companion also provide Stop. Keep the companion accessible on desktops without a tray host. Relaunching the same profile asks the existing window to open.
 
 ## Data and verification
 
-Settings and API keys live in `$XDG_CONFIG_HOME/OpenAgent` (default `~/.config/OpenAgent`). Voice models, native libraries and staged updates use `$XDG_DATA_HOME/OpenAgent` (default `~/.local/share/OpenAgent`). The built-in voice downloads target glibc x86-64 and AArch64. Other CPUs and musl distributions need compatible native speech libraries. Microphone capture uses CPAL and ALSA.
+Settings and API keys live in `$XDG_CONFIG_HOME/Opentalk` (default `~/.config/Opentalk`). Voice models, native libraries and staged updates use `$XDG_DATA_HOME/Opentalk` (default `~/.local/share/Opentalk`). The built-in voice downloads target glibc x86-64 and AArch64. Other CPUs and musl distributions need compatible native speech libraries. Microphone capture uses CPAL and ALSA.
 
 Run the suite in an isolated display. It uses disposable GTK controls and changes that display's clipboard and pointer.
 
 ```sh
-cargo build --locked -p openagent-app
+cargo build --locked -p opentalk-app
 dbus-run-session -- xvfb-run -a bash scripts/test-linux.sh
 ```
 

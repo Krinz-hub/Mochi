@@ -15,7 +15,7 @@ try {
     # Do not start subscription CLIs or their background tool servers in this fixture.
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:USERPROFILE = $root
-    $target = Join-Path $env:LOCALAPPDATA 'Programs\Opentalk\openagent.exe'
+    $target = Join-Path $env:LOCALAPPDATA 'Programs\Opentalk\opentalk.exe'
     $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Opentalk.lnk'
     $expected = (Get-FileHash -LiteralPath $source).Hash
 

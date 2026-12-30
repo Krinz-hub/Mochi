@@ -9,7 +9,7 @@ def binding(key, mask, code=0, **flags):
 
 def managed(command, key, label, mask=9):
     return binding(key, mask, description=label, dispatcher="exec",
-                   arg=f'"$HOME/.local/bin/openagent" control {command}')
+                   arg=f'"$HOME/.local/bin/opentalk" control {command}')
 
 
 class Shortcuts(unittest.TestCase):
@@ -35,9 +35,9 @@ class Shortcuts(unittest.TestCase):
 
     def test_same_description_does_not_hide_unrelated_binding(self):
         lua, _ = plan("", self.settings, [])
-        own = managed("lens", "L", "Open Agent Lens")
+        own = managed("lens", "L", "Opentalk Lens")
         for conflict in [
-            binding("L", 9, 46, description="Open Agent Lens", dispatcher="workspace", arg="2"),
+            binding("L", 9, 46, description="Opentalk Lens", dispatcher="workspace", arg="2"),
             dict(own, dispatcher="exec", arg="another-program"),
             dict(own, dispatcher="pass"),
         ]:
@@ -49,7 +49,7 @@ class Shortcuts(unittest.TestCase):
                     self.assertEqual(plan(changed, self.settings, live), (changed, keys))
 
     def test_excludes_only_one_matching_binding_on_the_installed_chord(self):
-        own = managed("lens", "L", "Open Agent Lens")
+        own = managed("lens", "L", "Opentalk Lens")
         lua, _ = plan("", self.settings, [])
         _, keys = plan(lua, self.settings, [own, own.copy()])
         self.assertEqual(keys["dive_lens"], "Super+Shift+L")
@@ -70,7 +70,7 @@ class Shortcuts(unittest.TestCase):
 
     def test_unmanaged_and_incomplete_blocks(self):
         with self.assertRaises(ValueError):
-            plan("", self.settings, [binding("L", 9, description="Open Agent Lens")])
+            plan("", self.settings, [binding("L", 9, description="Opentalk Lens")])
         with self.assertRaises(ValueError):
             plan(BEGIN, self.settings, [])
 

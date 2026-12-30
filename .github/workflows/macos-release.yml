@@ -1,5 +1,5 @@
-# Builds and publishes Open Agent for macOS (Apple Silicon) as .app zip + .dmg + SHA-256 sums.
-name: Publish Open Agent for macOS
+# Builds and publishes Opentalk for macOS (Apple Silicon) as .app zip + .dmg + SHA-256 sums.
+name: Publish Opentalk for macOS
 on:
   push:
     tags: ['v*']
@@ -29,14 +29,14 @@ jobs:
       - name: Build and verify macOS package
         run: |
           ./scripts/package-mac.sh
-          ./target/release/openagent --version
+          ./target/release/opentalk --version
       - uses: actions/upload-artifact@v4
         with:
           name: mac-app
           if-no-files-found: error
           path: |
-            target/release/Open-Agent-macOS-arm64.zip
-            target/release/Open-Agent-macOS-arm64.dmg
+            target/release/Opentalk-macOS-arm64.zip
+            target/release/Opentalk-macOS-arm64.dmg
             target/release/SHA256SUMS-macOS.txt
 
   publish:
@@ -54,11 +54,12 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" Open-Agent-macOS-arm64.zip Open-Agent-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" Open-Agent-macOS-arm64.zip Open-Agent-macOS-arm64.dmg SHA256SUMS-macOS.txt \
+            gh release create "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Open Agent $TAG" \
-              --generate-notes
+              --title "Opentalk $TAG" \
+              --generate-notes \
+            || gh release upload "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
           fi

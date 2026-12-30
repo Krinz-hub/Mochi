@@ -10,7 +10,7 @@ import tempfile
 
 BEGIN = "-- BEGIN Opentalk shortcuts"
 END = "-- END Opentalk shortcuts"
-CONTROL = '"$HOME/.local/bin/openagent" control '
+CONTROL = '"$HOME/.local/bin/opentalk" control '
 CONTROL_LINE = f"    local control = '{CONTROL}'"
 ACTIONS = (
     ("toggle_notch", "toggle-mic", "Space", 65, "Opentalk microphone"),
@@ -117,8 +117,8 @@ def main():
     if not args.apply:
         print("Preview only. Close Opentalk and use --apply to install.")
         return
-    if not (Path.home() / ".local/bin/openagent").is_file():
-        raise ValueError("Expected ~/.local/bin/openagent")
+    if not (Path.home() / ".local/bin/opentalk").is_file():
+        raise ValueError("Expected ~/.local/bin/opentalk")
     subprocess.run(["luac", "-p", "-"], input=updated, text=True, check=True)
     if lua.read_text() != original or config.read_text() != raw:
         raise ValueError("Configuration changed. Preview the shortcuts again.")

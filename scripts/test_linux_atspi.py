@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 
-WORKER = Path(__file__).resolve().parents[1] / "crates/openagent-uia/src/engine/atspi.py"
+WORKER = Path(__file__).resolve().parents[1] / "crates/opentalk-uia/src/engine/atspi.py"
 OBJECTS = itertools.count(1)
 
 
@@ -49,11 +49,11 @@ class Atspi(unittest.TestCase):
         runtime = tempfile.TemporaryDirectory()
         self.addCleanup(runtime.cleanup)
         self.control = accessible("Open", "push button")
-        self.frames = [accessible("Open Agent docs", "frame", [self.control])]
+        self.frames = [accessible("Opentalk docs", "frame", [self.control])]
         app = accessible("chromium", "application", self.frames)
         app.get_child_count.side_effect = lambda: len(self.frames)
         app.get_process_id.return_value = 42
-        self.clients = [client("Open Agent docs - Chromium")]
+        self.clients = [client("Opentalk docs - Chromium")]
         self.calls = []
 
         def run(*argv):
@@ -98,13 +98,13 @@ class Atspi(unittest.TestCase):
     def test_ambiguous_frames_and_duplicate_clients_stay_unbound(self):
         self.frames.append(accessible("Other", "frame"))
         self.assertEqual(self.snapshot()[1], [])
-        self.clients[0]["title"] = "Open Agent docs"
+        self.clients[0]["title"] = "Opentalk docs"
         self.assertEqual(self.snapshot()[1][0]["name"], "Open")
-        self.clients.append(client("Open Agent docs", "0x2"))
+        self.clients.append(client("Opentalk docs", "0x2"))
         self.assertEqual(self.snapshot()[1], [])
 
     def test_same_title_different_process_never_matches(self):
-        self.clients[:] = [client("Open Agent docs", pid=43)]
+        self.clients[:] = [client("Opentalk docs", pid=43)]
         self.assertEqual(self.snapshot()[1], [])
 
     def test_pinned_window_loses_access_when_binding_becomes_ambiguous(self):
@@ -143,7 +143,7 @@ class Atspi(unittest.TestCase):
 
     def test_reused_window_ordinal_rejects_cached_action(self):
         key = self.snapshot()[1][0]["id"]
-        self.frames[0] = accessible("Open Agent docs", "frame")
+        self.frames[0] = accessible("Opentalk docs", "frame")
         with self.assertRaisesRegex(RuntimeError, "Stale AT-SPI window"):
             self.dispatch("act", key, "invoke", "")
         self.control.do_action.assert_not_called()
@@ -164,7 +164,7 @@ class Atspi(unittest.TestCase):
         self.worker["A"].Text.get_text.assert_not_called()
 
     def test_handles_follow_object_identity_not_title_or_order(self):
-        self.clients[0]["title"] = "Open Agent docs"
+        self.clients[0]["title"] = "Opentalk docs"
         self.clients.append(client("Beta", "0x2"))
         other = accessible("Beta", "frame", [accessible("Beta button", "push button")])
         self.frames.append(other)
@@ -188,7 +188,7 @@ class Atspi(unittest.TestCase):
         self.assertNotIn(self.dispatch("windows")[0]["hwnd"], (alpha, beta))
 
     def test_registry_rejects_insecure_directory_and_exhausted_slots(self):
-        directory = Path(os.environ["XDG_RUNTIME_DIR"]) / f"openagent-atspi-{os.getuid()}"
+        directory = Path(os.environ["XDG_RUNTIME_DIR"]) / f"opentalk-atspi-{os.getuid()}"
         directory.mkdir()
         directory.chmod(0o777)
         with self.assertRaisesRegex(RuntimeError, "Unsafe accessibility registry"):
@@ -196,7 +196,7 @@ class Atspi(unittest.TestCase):
         directory.chmod(0o700)
         hwnd = self.snapshot()[0]["hwnd"]
         self.worker["registry"].execute("INSERT INTO handles VALUES (42, X'FF', 65535)")
-        self.frames[0] = accessible("Open Agent docs", "frame")
+        self.frames[0] = accessible("Opentalk docs", "frame")
         self.assertEqual(self.dispatch("nodes", hwnd, 10, "observe", False), [])
         self.assertFalse(any(w["hwnd"] > 0 for w in self.dispatch("windows")))
 
@@ -204,10 +204,10 @@ class Atspi(unittest.TestCase):
         os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
         os.environ.pop("NIRI_SOCKET", None)
         os.environ.pop("WAYLAND_DISPLAY", None)
-        self.frames.append(accessible("Open Agent docs", "frame"))
+        self.frames.append(accessible("Opentalk docs", "frame"))
         first, second = self.dispatch("windows")
         self.assertNotEqual(first["hwnd"], second["hwnd"])
-        listing = "0x1 0 42 host Open Agent docs\n0x2 0 42 host Open Agent docs\n"
+        listing = "0x1 0 42 host Opentalk docs\n0x2 0 42 host Opentalk docs\n"
         with patch.object(subprocess, "check_output", return_value=listing) as query, \
                 patch.object(subprocess, "run") as action:
             with self.assertRaisesRegex(RuntimeError, "Ambiguous X11 window"):
@@ -231,7 +231,7 @@ class Atspi(unittest.TestCase):
         niri_windows = [
             {
                 "id": 7,
-                "title": "Open Agent docs - Chromium",
+                "title": "Opentalk docs - Chromium",
                 "app_id": "chromium",
                 "pid": 42,
                 "workspace_id": 3,
@@ -296,7 +296,7 @@ class GtkWindows(unittest.TestCase):
         return proc
 
     def worker(self):
-        loop = WORKER.parents[3] / "openagent-core/src/worker.py"
+        loop = WORKER.parents[3] / "opentalk-core/src/worker.py"
         proc = self.start(WORKER.read_text() + "\n" + loop.read_text())
 
         def dispatch(*args):

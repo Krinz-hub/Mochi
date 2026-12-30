@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install either the local build or the path to a downloaded release asset.
 set -euo pipefail
-source_file=${1:-target/release/openagent}
+source_file=${1:-target/release/opentalk}
 bin="$HOME/.local/bin"
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
-dest="$bin/openagent"
+dest="$bin/opentalk"
 if [[ ! -f $source_file ]]; then
-    echo "Build first with cargo build --locked --release -p openagent-app, or pass the path to a Linux release binary." >&2
+    echo "Build first with cargo build --locked --release -p opentalk-app, or pass the path to a Linux release binary." >&2
     exit 1
 fi
 if [[ $dest == *['"$`%\']* || $dest == *$'\n'* ]]; then

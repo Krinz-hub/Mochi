@@ -1,13 +1,13 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/openagent-core",
-    "crates/openagent-uia",
-    "crates/openagent-cursor",
-    "crates/openagent-providers",
-    "crates/openagent-voice",
-    "crates/openagent-agent",
-    "crates/openagent-app",
+    "crates/opentalk-core",
+    "crates/opentalk-uia",
+    "crates/opentalk-cursor",
+    "crates/opentalk-providers",
+    "crates/opentalk-voice",
+    "crates/opentalk-agent",
+    "crates/opentalk-app",
 ]
 
 [workspace.package]
@@ -73,12 +73,12 @@ objc2-screen-capture-kit = "0.3"
 block2 = "0.6"
 dispatch2 = "0.3"
 
-openagent-core = { path = "crates/openagent-core" }
-openagent-uia = { path = "crates/openagent-uia" }
-openagent-cursor = { path = "crates/openagent-cursor" }
-openagent-providers = { path = "crates/openagent-providers" }
-openagent-voice = { path = "crates/openagent-voice" }
-openagent-agent = { path = "crates/openagent-agent" }
+opentalk-core = { path = "crates/opentalk-core" }
+opentalk-uia = { path = "crates/opentalk-uia" }
+opentalk-cursor = { path = "crates/opentalk-cursor" }
+opentalk-providers = { path = "crates/opentalk-providers" }
+opentalk-voice = { path = "crates/opentalk-voice" }
+opentalk-agent = { path = "crates/opentalk-agent" }
 
 [profile.release]
 opt-level = 3

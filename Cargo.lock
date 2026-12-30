@@ -225,15 +225,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-agent"
+name = "opentalk-agent"
 version = "5.0.0"
 dependencies = [
  "anyhow",
- "openagent-core",
- "openagent-cursor",
- "openagent-providers",
- "openagent-uia",
- "openagent-voice",
+ "opentalk-core",
+ "opentalk-cursor",
+ "opentalk-providers",
+ "opentalk-uia",
+ "opentalk-voice",
  "chrono",
  "cozy-chess",
  "objc2",
@@ -249,18 +249,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-app"
+name = "opentalk-app"
 version = "5.0.0"
 dependencies = [
  "anyhow",
  "arboard",
  "base64 0.22.1",
- "openagent-agent",
- "openagent-core",
- "openagent-cursor",
- "openagent-providers",
- "openagent-uia",
- "openagent-voice",
+ "opentalk-agent",
+ "opentalk-core",
+ "opentalk-cursor",
+ "opentalk-providers",
+ "opentalk-uia",
+ "opentalk-voice",
  "chrono",
  "clap",
  "fontdue",
@@ -290,7 +290,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-core"
+name = "opentalk-core"
 version = "5.0.0"
 dependencies = [
  "anyhow",
@@ -305,15 +305,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-cursor"
+name = "opentalk-cursor"
 version = "5.0.0"
 dependencies = [
  "anyhow",
  "arboard",
  "base64 0.22.1",
  "block2",
- "openagent-core",
- "openagent-uia",
+ "opentalk-core",
+ "opentalk-uia",
  "dispatch2",
  "fontdue",
  "image",
@@ -339,12 +339,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-providers"
+name = "opentalk-providers"
 version = "5.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "openagent-core",
+ "opentalk-core",
  "parking_lot",
  "reqwest",
  "serde",
@@ -356,11 +356,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-uia"
+name = "opentalk-uia"
 version = "5.0.0"
 dependencies = [
  "anyhow",
- "openagent-core",
+ "opentalk-core",
  "chrono",
  "objc2",
  "objc2-app-kit",
@@ -379,12 +379,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "openagent-voice"
+name = "opentalk-voice"
 version = "5.0.0"
 dependencies = [
  "anyhow",
  "block2",
- "openagent-core",
+ "opentalk-core",
  "coreaudio-rs",
  "cpal",
  "libloading 0.8.9",
