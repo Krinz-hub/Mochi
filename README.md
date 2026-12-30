@@ -36,7 +36,14 @@ Grab the latest pre-built binaries from the [Opentalk v5.0.0 release page](https
 | **Windows** | Installer (`.exe`) | [Opentalk-Setup.exe](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/Opentalk-Setup.exe) |
 | **Windows** | SHA-256 Checksums | [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/SHA256SUMS-Windows.txt) |
 
-> **Note:** On macOS, grant **Accessibility** permission when prompted so Opentalk can inspect UI elements and control your cursor. Local builds use ad-hoc signing unless `SIGN_IDENTITY` / `NOTARY_PROFILE` are configured.
+> **macOS Gatekeeper notice:** Pre-built releases are currently **ad-hoc signed** (not yet notarized with a paid Apple Developer ID certificate), so macOS may display *"cannot check it for malicious software"* or *"damaged / unverified"* when downloaded from GitHub. Opentalk is open-source (MIT) and you can verify downloads against `SHA256SUMS-macOS.txt`:
+> 1. Drag `Opentalk.app` into **Applications**, open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+> 2. Or clear the download quarantine flag in Terminal:
+>    ```sh
+>    xattr -dr com.apple.quarantine /Applications/Opentalk.app
+>    ```
+>
+> **Maintainers (eliminate the warning for all Mac users):** Add these GitHub Actions secrets so [`macos-release.yml`](.github/workflows/macos-release.yml) automatically Developer ID signs, notarizes, and staples every release `.app` and `.dmg`: `MACOS_CERTIFICATE_P12` (base64 `.p12`), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`.
 
 ---
 

@@ -49,11 +49,19 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     ditto -c -k --keepParent "$app" "$stage/notarize.zip"
     xcrun notarytool submit "$stage/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
     xcrun stapler staple "$app"
+    spctl --assess --type exec --verbose=2 "$app"
 fi
 ditto -c -k --keepParent "$app" "$zip"
 mkdir "$stage/dmg"
 ditto "$app" "$stage/dmg/Opentalk.app"
 ln -s /Applications "$stage/dmg/Applications"
 hdiutil create -quiet -volname "Opentalk" -srcfolder "$stage/dmg" -format UDZO "$dmg"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
+fi
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+    xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$dmg"
+fi
 (cd "$release" && shasum -a 256 "Opentalk-macOS-arm64.zip" "Opentalk-macOS-arm64.dmg" > "SHA256SUMS-macOS.txt")
 cat "$sums"
