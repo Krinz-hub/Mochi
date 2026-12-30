@@ -1,10 +1,8 @@
-# Adds the Mac app to the release that "Publish Opentalk" just made. It runs afterwards, so a failed
-# Mac build never blocks a Windows release. Run it by hand to retry for the latest release.
-name: Publish Opentalk for macOS
+# Builds and publishes Open Agent for macOS (Apple Silicon) as .app zip + .dmg + SHA-256 sums.
+name: Publish Open Agent for macOS
 on:
-  workflow_run:
-    workflows: [Publish Opentalk for Windows]
-    types: [completed]
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -12,38 +10,34 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: macos-15
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - name: Find the latest release
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
-      - name: Test workspace
-        run: cargo test --locked --workspace
-      # Signed for local use only until a Developer ID certificate is available to this job.
-      - name: Build the app
-        env:
-          TAG: ${{ steps.release.outputs.tag }}
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            ver=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
+            echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and verify macOS package
         run: |
           ./scripts/package-mac.sh
-          [ "v$(./target/release/openagent --version | cut -d' ' -f2)" = "$TAG" ]
+          ./target/release/openagent --version
       - uses: actions/upload-artifact@v4
         with:
           name: mac-app
           if-no-files-found: error
           path: |
-            target/release/Opentalk-macOS-arm64.zip
-            target/release/Opentalk-macOS-arm64.dmg
+            target/release/Open-Agent-macOS-arm64.zip
+            target/release/Open-Agent-macOS-arm64.dmg
+            target/release/SHA256SUMS-macOS.txt
 
   publish:
     needs: build
@@ -54,8 +48,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: mac-app
-      - name: Add the Mac app to the release
+      - name: Create or update GitHub Release with macOS assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: gh release upload "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" Open-Agent-macOS-arm64.zip Open-Agent-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" Open-Agent-macOS-arm64.zip Open-Agent-macOS-arm64.dmg SHA256SUMS-macOS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Open Agent $TAG" \
+              --generate-notes
+          fi

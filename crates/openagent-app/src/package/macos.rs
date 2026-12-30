@@ -1,4 +1,4 @@
-//! `Opentalk.app`. The release asset is a zip of the bundle.
+//! `Open Agent.app`. The release asset is a zip of the bundle.
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -6,8 +6,8 @@ use std::{
     process::Command,
 };
 
-pub const ASSET: &str = "Opentalk-macOS-arm64.zip";
-const BUNDLE: &str = "Opentalk.app";
+pub const ASSET: &str = "Open-Agent-macOS-arm64.zip";
+const BUNDLE: &str = "Open Agent.app";
 
 /// The running bundle, or an error for a bare `openagent` binary.
 pub fn installed_path() -> Result<PathBuf> {
@@ -15,7 +15,7 @@ pub fn installed_path() -> Result<PathBuf> {
     exe.ancestors()
         .find(|p| p.extension().is_some_and(|e| e == "app"))
         .map(Path::to_owned)
-        .context("Move Opentalk to Applications to install updates")
+        .context("Move Open Agent to Applications to install updates")
 }
 
 pub fn updates_dir() -> Result<PathBuf> {

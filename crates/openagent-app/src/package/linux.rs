@@ -5,11 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(target_arch = "x86_64")]
-pub const ASSET: &str = "Opentalk-Linux-x86_64";
+pub const ASSET: &str = "Open-Agent-Linux-x86_64";
 #[cfg(target_arch = "aarch64")]
-pub const ASSET: &str = "Opentalk-Linux-aarch64";
+pub const ASSET: &str = "Open-Agent-Linux-aarch64";
 #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-pub const ASSET: &str = "Opentalk-Linux-source-only";
+pub const ASSET: &str = "Open-Agent-Linux-source-only";
 
 pub fn installed_path() -> Result<PathBuf> {
     let target = openagent_core::paths::home_dir()

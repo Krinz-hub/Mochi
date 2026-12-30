@@ -23,13 +23,13 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-const REPO: &str = "dev/opentalk";
+const REPO: &str = "Krinz-hub/open-agent";
 const LIMIT: u64 = 128 * 1024 * 1024;
 const SIG_LIMIT: u64 = 4096;
 #[cfg(windows)]
 const SIG_ASSET: &str = "Opentalk-Setup.exe.sig";
 #[cfg(target_os = "macos")]
-const SIG_ASSET: &str = "Opentalk-macOS-arm64.zip.sig";
+const SIG_ASSET: &str = "Open-Agent-macOS-arm64.zip.sig";
 
 /// Compile-time pinned Ed25519 public key (64 hex chars = 32 raw bytes) whose private key
 /// is kept strictly **off GitHub** (generated via `openagent release-keygen`).

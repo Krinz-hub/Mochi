@@ -1,4 +1,4 @@
-name: Build Opentalk for Linux
+name: Build Open Agent for Linux
 
 on:
   workflow_dispatch:
@@ -30,9 +30,9 @@ jobs:
           cargo build --release --locked -p openagent-app
           test "$(uname -m)" = "$ARCH"
           target/release/openagent --version
-          cp target/release/openagent "Opentalk-Linux-$ARCH"
+          cp target/release/openagent "Open-Agent-Linux-$ARCH"
       - uses: actions/upload-artifact@v4
         with:
-          name: Opentalk-Linux-${{ matrix.arch }}
-          path: Opentalk-Linux-${{ matrix.arch }}
+          name: Open-Agent-Linux-${{ matrix.arch }}
+          path: Open-Agent-Linux-${{ matrix.arch }}
           if-no-files-found: error
