@@ -23,7 +23,7 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-const REPO: &str = "Krinz-hub/open-agent";
+const REPO: &str = "Krinz-hub/Opentalk";
 const LIMIT: u64 = 128 * 1024 * 1024;
 const SIG_LIMIT: u64 = 4096;
 #[cfg(windows)]

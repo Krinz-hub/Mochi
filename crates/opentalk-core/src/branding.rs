@@ -25,4 +25,4 @@ pub const DATA_DIR_NAME: &str = "Opentalk";
 pub const LICENSE_NAME: &str = "MIT License";
 
 /// Source repository label (not affiliated with OpenAI).
-pub const REPO_URL: &str = "https://github.com/Krinz-hub/open-agent";
+pub const REPO_URL: &str = "https://github.com/Krinz-hub/Opentalk";

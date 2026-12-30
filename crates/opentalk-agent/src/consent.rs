@@ -426,7 +426,7 @@ mod tests {
             ("inspect", json!({})),
             ("wait", json!({"ms": 500})),
             ("list_windows", json!({})),
-            ("open_url", json!({"url": "https://github.com/Krinz-hub/open-agent"})),
+            ("open_url", json!({"url": "https://github.com/Krinz-hub/Opentalk"})),
             ("open_app", json!({"app": "calc"})),
             ("open_path", json!({"path": "Downloads"})),
             ("read_file", json!({"path": "Documents/notes.txt"})),

@@ -8179,7 +8179,7 @@ fn strips_premature_inline_done_after_navigation_or_observation() {
 #[test]
 fn rejects_zero_action_hallucinated_done_for_action_goals() {
     assert!(should_reject_unexecuted_done(
-        "Open https://github.com/Krinz-hub/open-agent, scroll down 600px, click the Issues tab, then click Code",
+        "Open https://github.com/Krinz-hub/Opentalk, scroll down 600px, click the Issues tab, then click Code",
         "Scrolled down and back up, opened Issues, then returned to Code."
     ));
     assert!(should_reject_unexecuted_done(
@@ -8187,7 +8187,7 @@ fn rejects_zero_action_hallucinated_done_for_action_goals() {
         "The result is 56."
     ));
     assert!(should_reject_unexecuted_done(
-        "Open https://github.com/Krinz-hub/open-agent and highlight its star count on screen without clicking the Star button.",
+        "Open https://github.com/Krinz-hub/Opentalk and highlight its star count on screen without clicking the Star button.",
         "annotated"
     ));
     assert!(!should_reject_unexecuted_done(
