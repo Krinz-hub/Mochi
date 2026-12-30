@@ -145,7 +145,7 @@ fn is_chatter_filler(line: &str) -> bool {
     )
 }
 
-fn is_hindi_side_talk(raw: &str) -> bool {
+pub(crate) fn is_hindi_side_talk(raw: &str) -> bool {
     let line = words(raw);
     [
         "उसने कहा", "वह बोल", "वो बोल", "वे कह", "मम्मी", "पापा", "यार सुनो",

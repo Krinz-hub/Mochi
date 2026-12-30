@@ -871,7 +871,7 @@ impl TranscribeEngine {
         }
         if self.uses_windowed_run() {
             let cur_len = self.moonshine_window.window_pcm.len();
-            if self.moonshine_window.voiced_samples >= 3_200
+            if self.moonshine_window.voiced_samples >= 2_400
                 && cur_len > self.moonshine_window.last_decoded_len
                 && !self.moonshine_window.has_decoded_tail(self.model_family)
             {

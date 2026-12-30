@@ -965,8 +965,7 @@ fn tick_notch_animation(hwnd: Window) {
         #[cfg(not(target_os = "linux"))]
         let speaking = listening
             && (!voice.partial_transcript.trim().is_empty()
-                || voice.rms_level > 0.014
-                || st.wave.iter().any(|&v| v > 0.18));
+                || voice.last_voice_frame.is_some_and(|t| t.elapsed() < Duration::from_millis(320)));
         let mic_feedback = st.mic_until.is_some_and(|end| Instant::now() < end);
         let typing = st.typing_active || !st.draft.is_empty();
         st.expanded = typing || mic_feedback || listening || live.running || output_active || cli_booting || st.expanded_row.is_some();
@@ -1103,8 +1102,7 @@ fn render_and_present(hwnd: Window) {
     #[cfg(not(target_os = "linux"))]
     let speaking = listening
         && (!voice.partial_transcript.trim().is_empty()
-            || voice.rms_level > 0.014
-            || st.wave.iter().any(|&v| v > 0.18));
+            || voice.last_voice_frame.is_some_and(|t| t.elapsed() < Duration::from_millis(320)));
     let speech = resolve_speech_text(&voice, &live, st.stop_flash_until);
     let (activity, tools) = if compact {
         live.compact_tool().unwrap_or((live.activity, ""))

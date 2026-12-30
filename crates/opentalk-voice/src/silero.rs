@@ -61,13 +61,13 @@ pub struct SileroVad {
 
 /// Minimum RMS energy required to start speech (rejects quiet fan/room hum and faint distant chatter).
 /// Also scales dynamically with the tracked ambient `noise_floor` (SNR gate).
-const MIN_SPEECH_RMS: f32 = 0.0052;
+const MIN_SPEECH_RMS: f32 = 0.0038;
 const MAX_ONSET_RMS: f32 = 0.045;
-const CONTINUE_SPEECH_RMS: f32 = 0.0022;
-const SNR_ONSET_MULTIPLIER: f32 = 2.2;
-/// Require 3 consecutive voiced 32 ms frames (96 ms) before triggering speech.
-/// The 384 ms pre-speech ring buffer ensures no opening consonants are lost.
-const ONSET_FRAMES: usize = 3;
+const CONTINUE_SPEECH_RMS: f32 = 0.0018;
+const SNR_ONSET_MULTIPLIER: f32 = 1.9;
+/// Require 2 consecutive voiced 32 ms frames (64 ms) before triggering speech.
+/// The 448 ms pre-speech ring buffer ensures no opening consonants are lost.
+const ONSET_FRAMES: usize = 2;
 
 fn dynamic_onset_rms(noise_floor: f32) -> f32 {
     (noise_floor * SNR_ONSET_MULTIPLIER)
@@ -115,7 +115,7 @@ pub fn is_background_audio(pcm_16k: &[f32], noise_floor: f32) -> bool {
     let avg_rms = (sum_sq / pcm_16k.len() as f32).sqrt();
     let snr_peak = peak_frame_rms / noise_floor.max(0.0008);
     let snr_avg = avg_rms / noise_floor.max(0.0008);
-    peak_frame_rms < MIN_SPEECH_RMS || (snr_peak < 2.3 && snr_avg < 1.6)
+    peak_frame_rms < MIN_SPEECH_RMS || (snr_peak < 2.1 && snr_avg < 1.5)
 }
 
 impl SileroVad {
@@ -142,7 +142,7 @@ impl SileroVad {
             speech_streak: 0,
             silence_frames: 0,
             silence_limit_frames,
-            threshold: 0.72,
+            threshold: 0.56,
             noise_floor: 0.0018,
         })
     }

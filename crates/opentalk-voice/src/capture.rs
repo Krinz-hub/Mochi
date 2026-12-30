@@ -32,8 +32,7 @@ pub struct VoiceUiState {
     pub backend_label: String,
     pub partial_transcript: String,
     pub last_heard: String,
-    #[cfg(target_os = "linux")]
-    /// Only actual VAD frames refresh the indicator, never background RMS.
+    /// Only actual VAD frames refresh the Speaking indicator, never background RMS.
     pub last_voice_frame: Option<Instant>,
     pub rms_level: f32,
     pub waveform: [f32; 16],
@@ -472,6 +471,7 @@ fn run_with_config(
                     corrector,
                     &speaker_verifier,
                     speech_guard,
+                    cfg.always_listening,
                     #[cfg(target_os = "linux")]
                     user_activated,
                     #[cfg(target_os = "macos")]
@@ -487,6 +487,7 @@ fn run_with_config(
                 Ok(ListenExit::Shutdown) => {
                     let mut st = ui.write();
                     st.listening = false;
+                    st.last_voice_frame = None;
                     st.rms_level = 0.0;
                     st.waveform = [0.0; 16];
                     break;
@@ -500,6 +501,7 @@ fn run_with_config(
                     { *user_activated = false; }
                     let mut st = ui.write();
                     st.listening = false;
+                    st.last_voice_frame = None;
                     st.rms_level = 0.0;
                     st.waveform = [0.0; 16];
                 }
@@ -755,6 +757,7 @@ fn run_continuous_listening(
     corrector: &ContextSpeechCorrector,
     speaker_verifier: &SpeakerVerifier,
     speech_guard: &SpeechFeedbackGuard,
+    always_listening: bool,
     #[cfg(target_os = "linux")] user_activated: &mut bool,
     #[cfg(target_os = "macos")] output_changed: impl Fn() -> bool,
 ) -> Result<ListenExit> {
@@ -776,6 +779,7 @@ fn run_continuous_listening(
     let mut stream_active = false;
     let mut last_partial = String::new();
     let mut speech_frames = 0usize;
+    let mut voiced_frames = 0usize;
     let mut quiet_frames = 0usize;
     let mut exit_reason = ListenExit::Muted;
     let silence_limit = vad.silence_limit_frames();
@@ -872,7 +876,6 @@ fn run_continuous_listening(
 
             if !standby {
                 let mut st = ui.write();
-                #[cfg(target_os = "linux")]
                 if voiced { st.last_voice_frame = Some(Instant::now()); }
                 st.rms_level = rms;
                 st.waveform.rotate_left(1);
@@ -897,6 +900,7 @@ fn run_continuous_listening(
                     steerer.reset();
                     last_partial.clear();
                     speech_frames = 0;
+                    voiced_frames = 0;
                     quiet_frames = 0;
 
                     // Replay ONLY unconsumed ring frames (up to 14 frames / ~448ms) so opening
@@ -909,6 +913,7 @@ fn run_continuous_listening(
                         let _ = stt.feed_voiced(&lead, true);
                         // Current frame was included in `lead`, skip feeding it twice!
                         speech_frames += 1;
+                        voiced_frames += 1;
                         quiet_frames = 0;
                         continue;
                     }
@@ -919,12 +924,15 @@ fn run_continuous_listening(
 
             speech_frames += 1;
             if voiced {
+                voiced_frames += 1;
                 quiet_frames = 0;
             } else {
                 quiet_frames += 1;
             }
             ring.mark_consumed(frame_seq);
-            if voiced && utterance_pcm.len() < 48_000 {
+            // Keep brief soft syllables inside an active utterance so background checks
+            // never reject a real sentence whose VAD flickered between words.
+            if (voiced || quiet_frames <= 3) && utterance_pcm.len() < 48_000 {
                 utterance_pcm.extend_from_slice(&frame);
             }
 
@@ -968,7 +976,13 @@ fn run_continuous_listening(
                     });
                     #[cfg(not(target_os = "linux"))]
                     let steering = !blocked
-                        && crate::audience::is_command_or_question(&last_partial, steerer.has_started());
+                        && if always_listening {
+                            crate::audience::is_command_or_question(&last_partial, steerer.has_started())
+                        } else {
+                            // User explicitly pressed the mic: accept any natural speech except side talk.
+                            !crate::audience::side_conversation(&last_partial)
+                                && !crate::audience::is_hindi_side_talk(&last_partial)
+                        };
 
                     // While the confirmation card is waiting for a spoken Yes/No, route speech
                     // exclusively to the confirm prompt without launching a separate agent task.
@@ -1165,9 +1179,18 @@ fn run_continuous_listening(
                 let in_audience = |text| crate::audience::accept_final(text, active_at_onset || hub.task_active());
                 #[cfg(not(target_os = "linux"))]
                 let in_audience = |text: &str| {
-                    crate::audience::is_command_or_question(text, steerer.has_started())
+                    if always_listening {
+                        crate::audience::is_command_or_question(text, steerer.has_started())
+                    } else {
+                        !crate::audience::side_conversation(text)
+                            && !crate::audience::is_hindi_side_talk(text)
+                    }
                 };
+                // When the recognizer already decoded >= 2 words over >= 6 voiced frames (~192 ms),
+                // trust the real transcript over a borderline SNR dip on soft syllables.
+                let decoded_words = chosen_raw.split_whitespace().count();
                 let bg_audio = !is_cancel_command(&chosen_raw)
+                    && !(decoded_words >= 2 && voiced_frames >= 6)
                     && crate::silero::is_background_audio(&utterance_pcm, vad.noise_floor());
 
                 if confirm_intercept.load(Ordering::Relaxed) {
@@ -1267,8 +1290,10 @@ fn run_continuous_listening(
                 utterance_onset_ms = None;
                 last_voiced_ms = None;
                 last_partial.clear();
+                ui.write().last_voice_frame = None;
                 stream_active = false;
                 speech_frames = 0;
+                voiced_frames = 0;
                 quiet_frames = 0;
             }
         }
