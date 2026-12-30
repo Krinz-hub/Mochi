@@ -1,61 +1,118 @@
 <div align="center">
 
-<img src="assets/brand/opentalk-icon.png" width="96" alt="Opentalk">
+<img src="assets/brand/opentalk-icon.png" width="104" alt="Opentalk" />
 
 # Opentalk
 
-**An open-source desktop AI agent for computer use — built in Rust.**
+**An open-source native desktop AI agent for computer use — built in Rust.**
 
-Dark-mode-only native desktop interface inspired by macOS, Linear, and Raycast. Not affiliated with OpenAI.
+Dark-mode-only native desktop interface inspired by macOS, Linear, and Raycast. *Not affiliated with OpenAI.*
 
-[Design Tokens](#design-tokens) · [Brand Assets](#brand-assets) · [Build & Run](#build-and-run) · [Component Showcase](#development-component-showcase) · [Status](#implementation-status)
+<p>
+  <a href="https://github.com/Krinz-hub/Opentalk/releases/tag/v5.0.0">
+    <img src="https://img.shields.io/badge/Release-v5.0.0-8B5CF6?style=for-the-badge" alt="Release v5.0.0" />
+  </a>
+  <img src="https://img.shields.io/badge/Built%20with-Rust-22D3EE?style=for-the-badge&logo=rust&logoColor=white" alt="Built with Rust" />
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-1C1C26?style=for-the-badge" alt="Platform macOS | Windows" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge" alt="MIT License" />
+  </a>
+</p>
+
+[Download](#-download-v500) · [Features](#-key-features) · [Architecture](#-architecture) · [Design Tokens](#-design-tokens) · [Build & Run](#-build-and-run) · [Status](#-implementation-status)
 
 </div>
 
-## Overview
+---
 
-Opentalk combines a native Rust computer-use engine (`opentalk-core`, `opentalk-uia`, `opentalk-cursor`, `opentalk-providers`, `opentalk-voice`, `opentalk-agent`) with a Rune GPU-rendered companion app, floating Dynamic Notch command bar, transparent AI cursor & screen annotation overlays, and real-time voice steering.
+## 📦 Download (v5.0.0)
+
+Grab the latest pre-built binaries from the [Opentalk v5.0.0 release page](https://github.com/Krinz-hub/Opentalk/releases/tag/v5.0.0):
+
+| Platform | Package | Download |
+| --- | --- | --- |
+| **macOS (Apple Silicon / arm64)** | Disk Image (`.dmg`) | [Opentalk-macOS-arm64.dmg](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/Opentalk-macOS-arm64.dmg) |
+| **macOS (Apple Silicon / arm64)** | Zip Archive (`.zip`) | [Opentalk-macOS-arm64.zip](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/Opentalk-macOS-arm64.zip) |
+| **Windows** | Installer (`.exe`) | [Opentalk-Setup.exe](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/Opentalk-Setup.exe) |
+| **Windows** | SHA-256 Checksums | [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Opentalk/releases/download/v5.0.0/SHA256SUMS-Windows.txt) |
+
+> **Note:** On macOS, grant **Accessibility** permission when prompted so Opentalk can inspect UI elements and control your cursor. Local builds use ad-hoc signing unless `SIGN_IDENTITY` / `NOTARY_PROFILE` are configured.
+
+---
+
+## ✨ Overview
+
+Opentalk combines a native Rust computer-use engine with a Rune GPU-rendered companion app, floating **Dynamic Notch** command bar, transparent AI cursor & screen annotation overlays, and real-time voice steering.
 
 Centralized branding lives in [`crates/opentalk-core/src/branding.rs`](crates/opentalk-core/src/branding.rs) and centralized design tokens live in [`crates/opentalk-app/src/theme.rs`](crates/opentalk-app/src/theme.rs).
 
-## Brand Assets
+---
+
+## 🚀 Key Features
+
+- **Dynamic Notch Command Bar** — Floating assistant bar with purple → violet → cyan voice waveforms, live phase indicators (`Idle`, `Listening`, `Thinking`, `Acting`, `Completed`), stop/hide controls, and an expandable reply drawer.
+- **AI Cursor Overlay** — Smooth white AI cursor with a permanent purple halo ring and click ripple animation (`crates/opentalk-cursor/src/overlay.rs`).
+- **Native Companion App** — Dark-mode workspace featuring a sidebar, recent tasks, active model card, developer footer, confirmation/approval dialogs, system tray / menu bar integration, and 3-step onboarding.
+- **Floating Command Bar Home** — Instant `Tell me what to do...` input with live purple waveform feedback and real-state status strip.
+- **Task Execution Timeline** — Summary and details views with timestamps, durations, copy actions, and color-coded step cards.
+- **Complete Settings Suite** — Dedicated views for **Model**, **Voice**, **Controls**, **Providers**, **Updates**, **Permissions** (macOS), **Shortcuts**, and **About**.
+- **Unified Branding & Design System** — Centralized `branding.rs` and `theme.rs` tokens with a full SVG/PNG/ICO brand asset pack.
+
+---
+
+## 🧱 Architecture
+
+| Crate | Responsibility |
+| --- | --- |
+| `opentalk-app` | Rune GPU-rendered companion app, Dynamic Notch, settings views, and `theme.rs` tokens |
+| `opentalk-core` | Core types, shared state, and centralized `branding.rs` |
+| `opentalk-uia` | Native UI automation / accessibility tree inspection |
+| `opentalk-cursor` | Transparent AI cursor overlay, halo ring, and click ripple rendering |
+| `opentalk-providers` | AI model provider integrations |
+| `opentalk-voice` | Real-time voice input and steering |
+| `opentalk-agent` | Computer-use agent loop and orchestration |
+
+---
+
+## 🎨 Brand Assets
 
 All vector and raster assets live in [`assets/brand/`](assets/brand/):
 
-- `opentalk-logo.svg` — Primary purple ring + white cursor vector mark
-- `opentalk-mono.svg` — Monochrome white vector mark
-- `opentalk-animated.svg` — Animated loading/processing ring (`prefers-reduced-motion` aware)
-- `opentalk-logo.png` — Transparent 512×512 PNG
-- `opentalk-icon.png` — 1024×1024 desktop app icon
-- `opentalk-tray.png` / `opentalk-tray-template.png` — System tray & macOS menu bar template icons
-- `favicon.png` / `favicon.ico` — Browser/documentation favicons
-
-## Design Tokens
-
-| Token | Value |
+| Asset | Description |
 | --- | --- |
-| Background | `#08080D` |
-| Primary Surface | `#0F0F13` |
-| Secondary Surface | `#16161D` |
-| Elevated Surface | `#1C1C26` |
-| Primary Purple | `#8B5CF6` |
-| Secondary Purple | `#A78BFA` |
-| Accent Cyan | `#22D3EE` |
-| Border | `#262632` |
-| Primary Text | `#F5F5F7` |
-| Secondary Text | `#A1A1AA` |
-| Muted Text | `#71717A` |
-| Success / Warning / Error | `#22C55E` / `#F59E0B` / `#EF4444` |
+| `opentalk-logo.svg` | Primary purple ring + white cursor vector mark |
+| `opentalk-mono.svg` | Monochrome white vector mark |
+| `opentalk-animated.svg` | Animated loading/processing ring (`prefers-reduced-motion` aware) |
+| `opentalk-logo.png` | Transparent 512×512 PNG |
+| `opentalk-icon.png` | 1024×1024 desktop app icon |
+| `opentalk-tray.png` / `opentalk-tray-template.png` | System tray & macOS menu bar template icons |
+| `favicon.png` / `favicon.ico` | Browser / documentation favicons |
 
-Typography uses **Inter** (`32/40` Display, `24/32` Heading, `18/28` Section, `14/22` Body, `13/18` Label, `12/18` Caption, `11/14` Shortcut).
+---
 
-## Build and Run
+## 🎯 Design Tokens
+
+| Token | Value | Token | Value |
+| --- | --- | --- | --- |
+| **Background** | `#08080D` | **Border** | `#262632` |
+| **Primary Surface** | `#0F0F13` | **Primary Text** | `#F5F5F7` |
+| **Secondary Surface** | `#16161D` | **Secondary Text** | `#A1A1AA` |
+| **Elevated Surface** | `#1C1C26` | **Muted Text** | `#71717A` |
+| **Primary Purple** | `#8B5CF6` | **Success** | `#22C55E` |
+| **Secondary Purple** | `#A78BFA` | **Warning** | `#F59E0B` |
+| **Accent Cyan** | `#22D3EE` | **Error** | `#EF4444` |
+
+Typography uses **Inter** (`32/40` Display · `24/32` Heading · `18/28` Section · `14/22` Body · `13/18` Label · `12/18` Caption · `11/14` Shortcut).
+
+---
+
+## 🛠️ Build and Run
 
 ```sh
 # Build the desktop app
 cargo build --locked -p opentalk-app --bin opentalk
 
-# Run unit tests across core, cursor, UIA, and app
+# Run unit tests across app, core, cursor, and UIA
 cargo test --locked -p opentalk-app --bin opentalk -- companion::tests notch::
 cargo test --locked -p opentalk-core -p opentalk-cursor -p opentalk-uia --lib
 
@@ -63,7 +120,8 @@ cargo test --locked -p opentalk-core -p opentalk-cursor -p opentalk-uia --lib
 ./target/debug/opentalk
 ```
 
-## Development Component Showcase
+<details>
+<summary><strong>📸 Development Component Showcase (click to expand)</strong></summary>
 
 Render headless PNG previews of every view — including the development-only component library showcase:
 
@@ -81,26 +139,32 @@ Render headless PNG previews of every view — including the development-only co
 ./target/debug/opentalk snap --out welcome.png --tab welcome
 ```
 
-## Implementation Status
+</details>
 
-### Implemented
+---
+
+## 📊 Implementation Status
+
+### ✅ Implemented
 - Centralized `branding.rs` and `theme.rs` design tokens matching the exact palette, radii, and Inter typography scale.
 - Complete SVG/PNG/ICO brand asset pack (`assets/brand/`).
 - Dark-mode companion app with sidebar, recent tasks, active model card, and developer footer.
-- Floating command bar home view (`Tell me what to do...`), live purple waveform, and real-state indicator strip (`Idle`, `Listening`, `Thinking`, `Acting`, `Completed`).
+- Floating command bar home view (`Tell me what to do...`), live purple waveform, and real-state indicator strip.
 - Dynamic Notch floating assistant bar with purple→violet→cyan voice waveforms, phase indicators, stop/hide controls, and expandable reply drawer.
-- White AI cursor overlay with permanent purple halo ring and click ripple animation (`crates/opentalk-cursor/src/overlay.rs`).
+- White AI cursor overlay with permanent purple halo ring and click ripple animation.
 - Task execution timeline (summary & details views with timestamps, durations, copy actions, and color-coded step cards).
 - Settings pages: **Model**, **Voice**, **Controls**, **Providers**, **Updates**, **Permissions** (macOS), **Shortcuts**, and **About**.
-- Confirmation/approval dialog, system tray/menu bar integration, and 3-step onboarding.
+- Confirmation/approval dialog, system tray / menu bar integration, and 3-step onboarding.
 - Development-only component showcase (`--tab showcase`).
 
-### Platform-dependent / not yet built
-- **Image attachment & OS keychain storage**: API keys remain stored in the local per-user config file; drag-and-drop image attachments in the command bar are not wired yet.
-- **Standalone Electron/React shell**: Kept on the existing native pure-Rust + Rune stack to preserve all working desktop automation, UIA, voice, and overlay engines without rewriting working backends.
-- **Windows/Linux runtime verification**: Built and unit-tested on macOS arm64; Windows/Linux native tray and window hooks compile conditionally and should be verified on target OSes.
-- **Automated release signing/notarization**: Ad-hoc local signing only unless `SIGN_IDENTITY` / `NOTARY_PROFILE` are configured.
+### 🚧 Platform-dependent / not yet built
+- **Image attachment & OS keychain storage:** API keys remain stored in the local per-user config file; drag-and-drop image attachments in the command bar are not wired yet.
+- **Standalone Electron/React shell:** Kept on the existing native pure-Rust + Rune stack to preserve all working desktop automation, UIA, voice, and overlay engines without rewriting working backends.
+- **Windows/Linux runtime verification:** Built and unit-tested on macOS arm64; Windows/Linux native tray and window hooks compile conditionally and should be verified on target OSes.
+- **Automated release signing/notarization:** Ad-hoc local signing only unless `SIGN_IDENTITY` / `NOTARY_PROFILE` are configured.
 
-## License
+---
+
+## 📄 License
 
 MIT License — Copyright (c) 2026 **dev**. See [LICENSE](LICENSE).
