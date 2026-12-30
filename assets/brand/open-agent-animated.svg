@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="oa-ring-anim" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="45%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <style>
+    @keyframes oa-spin {
+      from { transform: rotate(42deg); }
+      to { transform: rotate(402deg); }
+    }
+    @keyframes oa-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.72; }
+    }
+    .ring {
+      transform-origin: 64px 64px;
+      animation: oa-spin 1.8s linear infinite;
+    }
+    .cursor {
+      animation: oa-pulse 1.8s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ring, .cursor { animation: none; }
+    }
+  </style>
+  <path
+    class="ring"
+    d="M 103.5 64 A 39.5 39.5 0 1 1 64 24.5"
+    stroke="url(#oa-ring-anim)"
+    stroke-width="15"
+    stroke-linecap="round"
+  />
+  <path
+    class="cursor"
+    d="M 60 59 L 71 102 L 80 86 L 97 86 Z"
+    fill="#F5F5F7"
+  />
+</svg>
