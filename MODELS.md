@@ -9,7 +9,7 @@ Mochi works with your existing AI subscriptions (**OpenCode, ChatGPT / Codex, An
 Measured on Windows 11 using the exact same 4-control UI Automation planning prompt (`type_text` → `Submit Query` → `toggle Enable Turbo` → `Increment Counter` → `done`, all at **`low`** reasoning effort).
 
 - **Warm Turn (0 ms CLI startup)**: Pure model TTFT + JSON plan decode on an already-warm provider session — this is what you feel during normal desktop use once Mochi is open.
-- **Cold End-to-End (CLI boot + execution)**: Full `opentalk test-suite --mode sandbox` run including cold CLI process startup, UIA discovery, planning, and live Win32 execution.
+- **Cold End-to-End (CLI boot + execution)**: Full `mochi test-suite --mode sandbox` run including cold CLI process startup, UIA discovery, planning, and live Win32 execution.
 
 | Rank | Provider | Model (`low` effort) | Warm Turn (0 ms cold start) | Cold End-to-End (incl. CLI boot) | Valid 5-Step Batch | Best For |
 |---:|---|---|---:|---:|:---:|---|
@@ -39,8 +39,8 @@ Measured on Windows 11 using the exact same 4-control UI Automation planning pro
 
 ```powershell
 # Pure warm turn latency across all 7 models (0 ms cold start)
-cargo test -p opentalk-providers --test latency warm_model_shootout -- --ignored --nocapture
+cargo test -p mochi-providers --test latency warm_model_shootout -- --ignored --nocapture
 
 # End-to-end Win32 sandbox verification for any specific provider & model
-.\target\release\opentalk.exe test-suite --mode sandbox --provider codex --model gpt-6.1-terra --effort low
+.\target\release\mochi.exe test-suite --mode sandbox --provider codex --model gpt-6.1-terra --effort low
 ```

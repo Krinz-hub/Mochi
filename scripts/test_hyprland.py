@@ -9,7 +9,7 @@ def binding(key, mask, code=0, **flags):
 
 def managed(command, key, label, mask=9):
     return binding(key, mask, description=label, dispatcher="exec",
-                   arg=f'"$HOME/.local/bin/opentalk" control {command}')
+                   arg=f'"$HOME/.local/bin/mochi" control {command}')
 
 
 class Shortcuts(unittest.TestCase):

@@ -225,180 +225,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "opentalk-agent"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "opentalk-core",
- "opentalk-cursor",
- "opentalk-providers",
- "opentalk-uia",
- "opentalk-voice",
- "chrono",
- "cozy-chess",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "parking_lot",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
- "windows 0.58.0",
-]
-
-[[package]]
-name = "opentalk-app"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "base64 0.22.1",
- "opentalk-agent",
- "opentalk-core",
- "opentalk-cursor",
- "opentalk-providers",
- "opentalk-uia",
- "opentalk-voice",
- "chrono",
- "clap",
- "fontdue",
- "image",
- "keyframe",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "parking_lot",
- "reqwest",
- "ring",
- "rune",
- "rune-kit",
- "rune-theme-opencode",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tiny-skia",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "windows 0.58.0",
- "winresource",
- "zip",
-]
-
-[[package]]
-name = "opentalk-core"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "parking_lot",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "opentalk-cursor"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "base64 0.22.1",
- "block2",
- "opentalk-core",
- "opentalk-uia",
- "dispatch2",
- "fontdue",
- "image",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-quartz-core",
- "objc2-screen-capture-kit",
- "parking_lot",
- "rustix",
- "serde",
- "serde_json",
- "tiny-skia",
- "tokio",
- "tracing",
- "wayland-client",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
- "windows 0.58.0",
-]
-
-[[package]]
-name = "opentalk-providers"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "opentalk-core",
- "parking_lot",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "opentalk-uia"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "opentalk-core",
- "chrono",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "parking_lot",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "windows 0.58.0",
- "windows-core 0.58.0",
- "x11rb",
-]
-
-[[package]]
-name = "opentalk-voice"
-version = "5.1.0"
-dependencies = [
- "anyhow",
- "block2",
- "opentalk-core",
- "coreaudio-rs",
- "cpal",
- "libloading 0.8.9",
- "objc2",
- "ort",
- "parking_lot",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "windows 0.58.0",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1474,6 +1300,180 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mochi-agent"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "cozy-chess",
+ "mochi-core",
+ "mochi-cursor",
+ "mochi-providers",
+ "mochi-uia",
+ "mochi-voice",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "mochi-app"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "fontdue",
+ "image",
+ "keyframe",
+ "mochi-agent",
+ "mochi-core",
+ "mochi-cursor",
+ "mochi-providers",
+ "mochi-uia",
+ "mochi-voice",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "parking_lot",
+ "reqwest",
+ "ring",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tiny-skia",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows 0.58.0",
+ "winresource",
+ "zip",
+]
+
+[[package]]
+name = "mochi-core"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mochi-cursor"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.22.1",
+ "block2",
+ "dispatch2",
+ "fontdue",
+ "image",
+ "mochi-core",
+ "mochi-uia",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "objc2-screen-capture-kit",
+ "parking_lot",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "tokio",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "mochi-providers"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "mochi-core",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mochi-uia"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "mochi-core",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows 0.58.0",
+ "windows-core 0.58.0",
+ "x11rb",
+]
+
+[[package]]
+name = "mochi-voice"
+version = "5.1.0"
+dependencies = [
+ "anyhow",
+ "block2",
+ "coreaudio-rs",
+ "cpal",
+ "libloading 0.8.9",
+ "mochi-core",
+ "objc2",
+ "ort",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows 0.58.0",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-# Builds and publishes Opentalk for Windows (Opentalk-Setup.exe + SHA-256) on every v* tag.
+# Builds and publishes Mochi for Windows (Mochi-Setup.exe + SHA-256) on every v* tag.
 name: Publish Mochi for Windows
 on:
   push:
@@ -31,14 +31,14 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/package.ps1
-          $hash = (Get-FileHash -LiteralPath target\release\Opentalk-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Opentalk-Setup.exe" | Set-Content -LiteralPath target\release\SHA256SUMS-Windows.txt -Encoding ascii
+          $hash = (Get-FileHash -LiteralPath target\release\Mochi-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Mochi-Setup.exe" | Set-Content -LiteralPath target\release\SHA256SUMS-Windows.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
           if-no-files-found: error
           path: |
-            target/release/Opentalk-Setup.exe
+            target/release/Mochi-Setup.exe
             target/release/SHA256SUMS-Windows.txt
 
   publish:
@@ -56,12 +56,12 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" Opentalk-Setup.exe SHA256SUMS-Windows.txt --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" Mochi-Setup.exe SHA256SUMS-Windows.txt --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" Opentalk-Setup.exe SHA256SUMS-Windows.txt \
+            gh release create "$TAG" Mochi-Setup.exe SHA256SUMS-Windows.txt \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Mochi $TAG" \
               --generate-notes \
-            || gh release upload "$TAG" Opentalk-Setup.exe SHA256SUMS-Windows.txt --clobber --repo "$GITHUB_REPOSITORY"
+            || gh release upload "$TAG" Mochi-Setup.exe SHA256SUMS-Windows.txt --clobber --repo "$GITHUB_REPOSITORY"
           fi

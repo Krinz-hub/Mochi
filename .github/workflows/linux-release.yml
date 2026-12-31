@@ -27,12 +27,12 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          cargo build --release --locked -p opentalk-app
+          cargo build --release --locked -p mochi-app
           test "$(uname -m)" = "$ARCH"
-          target/release/opentalk --version
-          cp target/release/opentalk "Opentalk-Linux-$ARCH"
+          target/release/mochi --version
+          cp target/release/mochi "Mochi-Linux-$ARCH"
       - uses: actions/upload-artifact@v4
         with:
-          name: Opentalk-Linux-${{ matrix.arch }}
-          path: Opentalk-Linux-${{ matrix.arch }}
+          name: Mochi-Linux-${{ matrix.arch }}
+          path: Mochi-Linux-${{ matrix.arch }}
           if-no-files-found: error

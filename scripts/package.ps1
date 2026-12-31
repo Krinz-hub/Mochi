@@ -2,10 +2,10 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    cargo rustc --locked --release -p opentalk-app --bin opentalk -j 2 -- -C target-feature=+crt-static
+    cargo rustc --locked --release -p mochi-app --bin mochi -j 2 -- -C target-feature=+crt-static
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
-    $app = Join-Path $PWD 'target\release\opentalk.exe'
-    $setup = Join-Path $PWD 'target\release\Opentalk-Setup.exe'
+    $app = Join-Path $PWD 'target\release\mochi.exe'
+    $setup = Join-Path $PWD 'target\release\Mochi-Setup.exe'
     Copy-Item -LiteralPath $app -Destination $setup -Force
     & $setup --version
     if ($LASTEXITCODE -ne 0) { throw 'Installer version check failed' }

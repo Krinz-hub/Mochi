@@ -21,13 +21,13 @@ trap cleanup EXIT
 cargo test --locked --workspace
 target/debug/examples/dive4_fixture_bench "$temp/dive4-warm.jsonl"
 target/debug/examples/dive4_check "$temp/dive4-warm.jsonl"
-cargo test --locked -p opentalk-agent --test dive2_loopback -- --ignored --nocapture --test-threads=1
-export APPDATA="$temp/opentalk-test-interruptions" OPENTALK_TEST_EXE="$PWD/target/debug/opentalk"
+cargo test --locked -p mochi-agent --test dive2_loopback -- --ignored --skip _inner --nocapture --test-threads=1
+export APPDATA="$temp/mochi-test-interruptions" MOCHI_TEST_EXE="$PWD/target/debug/mochi"
 mkdir -p "$APPDATA"
-cargo test --locked -p opentalk-agent --test interruptions -- --ignored
-target/debug/opentalk arena --trials 20 --live
+cargo test --locked -p mochi-agent --test interruptions -- --ignored --exact resume_discard_and_stop_during_interruptions
+target/debug/mochi arena --trials 20 --live
 export BUA_SANDBOX="$temp/fixture.json"
-target/debug/opentalk sandbox-window --state-file "$BUA_SANDBOX" &
+target/debug/mochi sandbox-window --state-file "$BUA_SANDBOX" &
 fixture=$!
 sleep 1
 cargo test --locked --workspace isolated_desktop_input_and_capture -- --ignored

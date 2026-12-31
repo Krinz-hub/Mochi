@@ -156,7 +156,7 @@ def make_onejev_row(
     gold_letter: str,
     images: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Formats BYTE-IDENTICAL `crates/opentalk-providers/src/onejev.rs::render_question` prompt!
+    """Formats BYTE-IDENTICAL `crates/mochi-providers/src/onejev.rs::render_question` prompt!
     Each option is `(letter, label, desc)` -> `A. yes: ...` + `Answer with one letter: A, B.`
     """
     state_json = json.dumps(state_obj, indent=2, ensure_ascii=False)
@@ -190,7 +190,7 @@ def make_live_eyes_row(
     state: str,
     img_rel: str,
 ) -> dict[str, Any]:
-    """Formats BYTE-IDENTICAL `crates/opentalk-providers/src/onejev.rs::build_live_eyes_prompt`!"""
+    """Formats BYTE-IDENTICAL `crates/mochi-providers/src/onejev.rs::build_live_eyes_prompt`!"""
     assert state in ("ready", "loading", "popup", "blocked"), state
     short_win = " ".join(win_title.split())[:64]
     short_goal = " ".join(goal_hint.split())[:80]
@@ -213,7 +213,7 @@ def make_live_eyes_row(
 
 def build_real_trace_hardening_rows(rng: random.Random, n: int = 1600) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    repos = ["Opentalk", "Opentalk", "LocalJarvis", "FlashCUA", "OpentalkRS", "RuneUI"]
+    repos = ["Mochi", "Mochi", "LocalJarvis", "FlashCUA", "MochiRS", "RuneUI"]
     owners = ["dev", "vercel", "ggml-org", "openai", "anthropics"]
     channels = ["MrBeast", "MKBHD", "Fireship", "Veritasium", "3Blue1Brown", "LinusTechTips"]
     apps = ["Docs", "Notepad", "WhatsApp", "Slack", "Notion"]
@@ -962,7 +962,7 @@ def render_github_480p_scene(
     img = Image.new("RGB", (w, h), bg)
     d = ImageDraw.Draw(img)
     owner = rng.choice(["dev", "ggml-org", "openai", "rust-lang", "vercel"])
-    repo = rng.choice(["Opentalk", "llama.cpp", "Opentalk", "rune", "next.js"])
+    repo = rng.choice(["Mochi", "llama.cpp", "Mochi", "rune", "next.js"])
     stars = rng.choice([12, 87, 613, 1420, 9840, 42100])
     forks = rng.choice([4, 19, 68, 340, 2100])
     issues_n = rng.choice([3, 7, 14, 42, 128])
@@ -1259,7 +1259,7 @@ def build_onejev_and_blocker_eyes(
     ]
     windows = [
         "Main: YouTube - Dia", "Untitled document - Google Docs",
-        "GitHub - dev/opentalk", "Untitled - Paint", "Visual Studio Code",
+        "GitHub - dev/mochi", "Untitled - Paint", "Visual Studio Code",
     ]
 
     val_v = min(160, max(1, n_voice // 12))

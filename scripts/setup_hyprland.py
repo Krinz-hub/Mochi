@@ -8,9 +8,12 @@ import stat
 import subprocess
 import tempfile
 
-BEGIN = "-- BEGIN Opentalk shortcuts"
-END = "-- END Opentalk shortcuts"
-CONTROL = '"$HOME/.local/bin/opentalk" control '
+BEGIN = "-- BEGIN Mochi shortcuts"
+END = "-- END Mochi shortcuts"
+LEGACY_BEGIN = "-- BEGIN Opentalk shortcuts"
+LEGACY_END = "-- END Opentalk shortcuts"
+CONTROL = '"$HOME/.local/bin/mochi" control '
+LEGACY_CONTROL = '"$HOME/.local/bin/opentalk" control '
 CONTROL_LINE = f"    local control = '{CONTROL}'"
 ACTIONS = (
     ("toggle_notch", "toggle-mic", "Space", 65, "Mochi microphone"),
@@ -42,11 +45,13 @@ def binding_line(mods, key, command, label):
 def unmanaged(block, binds):
     lines = set(block.splitlines())
     managed = {
-        label: (mask, key, code, CONTROL + command)
+        label: (mask, key, code, ctrl + command)
         for _, command, key, code, current in ACTIONS
         for label in (current, current.replace("Mochi", "Opentalk"))
+        for ctrl in (LEGACY_CONTROL, CONTROL)
+        if f"    local control = '{ctrl}'" in lines
         for mods, mask in MODIFIERS
-        if CONTROL_LINE in lines and binding_line(mods, key, command, label) in lines
+        if binding_line(mods, key, command, label) in lines
     }
     for bind in binds:
         label = bind.get("description", "")
@@ -66,9 +71,15 @@ def unmanaged(block, binds):
 
 
 def plan(lua, settings, binds):
-    start, marker, rest = lua.partition(BEGIN)
-    block, end, tail = rest.partition(END)
-    if bool(marker) != bool(end) or lua.count(BEGIN) > 1 or lua.count(END) != int(bool(end)):
+    begin_marker = BEGIN if BEGIN in lua or LEGACY_BEGIN not in lua else LEGACY_BEGIN
+    end_marker = END if begin_marker == BEGIN else LEGACY_END
+    start, marker, rest = lua.partition(begin_marker)
+    block, end, tail = rest.partition(end_marker)
+    if (
+        bool(marker) != bool(end)
+        or lua.count(BEGIN) + lua.count(LEGACY_BEGIN) > 1
+        or lua.count(END) + lua.count(LEGACY_END) != int(bool(end))
+    ):
         raise ValueError("Malformed Mochi block. Check the Lua file.")
     existing = list(unmanaged(block, binds))
     lines = [BEGIN, "do", CONTROL_LINE]
@@ -107,8 +118,14 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Write both files with Mochi closed")
     args = parser.parse_args()
     lua = args.config.resolve(strict=True)
-    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    config = (root / "Opentalk/config.json").resolve(strict=True)
+    override = os.environ.get("MOCHI_DATA_DIR") or os.environ.get("OPENTALK_DATA_DIR")
+    if override:
+        config = (Path(override) / "config.json").resolve(strict=True)
+    else:
+        root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        mochi_cfg = root / "Mochi/config.json"
+        legacy_cfg = root / "Opentalk/config.json"
+        config = (mochi_cfg if mochi_cfg.exists() or not legacy_cfg.exists() else legacy_cfg).resolve(strict=True)
     original, raw = lua.read_text(), config.read_text()
     settings = json.loads(raw)
     binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"]))
@@ -118,8 +135,8 @@ def main():
     if not args.apply:
         print("Preview only. Close Mochi and use --apply to install.")
         return
-    if not (Path.home() / ".local/bin/opentalk").is_file():
-        raise ValueError("Expected ~/.local/bin/opentalk")
+    if not (Path.home() / ".local/bin/mochi").is_file():
+        raise ValueError("Expected ~/.local/bin/mochi")
     subprocess.run(["luac", "-p", "-"], input=updated, text=True, check=True)
     if lua.read_text() != original or config.read_text() != raw:
         raise ValueError("Configuration changed. Preview the shortcuts again.")

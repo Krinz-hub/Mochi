@@ -1,6 +1,6 @@
 # Hyprland shortcuts
 
-For Linux builds with `opentalk control` installed in `~/.local/bin`, run the
+For Linux builds with `mochi control` installed in `~/.local/bin`, run the
 companion once to create settings, then close it. Use Python 3, Hyprland with
 Lua configuration, and Lua's `luac` compiler. Pass an existing Lua file loaded
 by your session. For example, on Caelestia run
