@@ -143,6 +143,19 @@ fn devanagari_fallback(semibold: bool) -> Option<&'static Font> {
     .as_ref()
 }
 
+// Minimal Windows installations may omit Nirmala UI and Mangal. Only load
+// Noto on first use if the OS cannot supply the requested character.
+fn bundled_devanagari(semibold: bool) -> Option<&'static Font> {
+    static REGULAR: OnceLock<Option<Font>> = OnceLock::new();
+    static SEMIBOLD: OnceLock<Option<Font>> = OnceLock::new();
+    let (slot, bytes): (_, &[u8]) = if semibold {
+        (&SEMIBOLD, include_bytes!("../../../assets/fonts/NotoSansDevanagari-SemiBold.ttf"))
+    } else {
+        (&REGULAR, include_bytes!("../../../assets/fonts/NotoSansDevanagari-Regular.ttf"))
+    };
+    slot.get_or_init(|| Font::from_bytes(bytes, FontSettings::default()).ok()).as_ref()
+}
+
 fn is_devanagari(ch: char) -> bool {
     matches!(ch, '\u{0900}'..='\u{097F}' | '\u{A8E0}'..='\u{A8FF}')
 }
@@ -406,10 +419,11 @@ fn face_for<'a>(primary: &'a Font, ch: char) -> (&'a Font, bool) {
     }
     let semibold = inter(true).is_some_and(|b| std::ptr::eq(primary, b));
     if is_devanagari(ch) {
-        if let Some(fb) = devanagari_fallback(semibold) {
-            if fb.lookup_glyph_index(ch) != 0 {
-                return (fb, true);
-            }
+        if let Some(fb) = devanagari_fallback(semibold)
+            .filter(|f| f.lookup_glyph_index(ch) != 0)
+            .or_else(|| bundled_devanagari(semibold).filter(|f| f.lookup_glyph_index(ch) != 0))
+        {
+            return (fb, true);
         }
     }
     if is_rtl_char(ch) {
@@ -565,7 +579,17 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn bundled_devanagari_works_without_system_fonts() {
+        for bold in [false, true] {
+            let font = bundled_devanagari(bold).unwrap();
+            for ch in "ऑटोमेटाक्याहोताहैनेपाली".chars() {
+                assert_ne!(font.lookup_glyph_index(ch), 0, "missing {ch}");
+            }
+            assert!(font.rasterize('क', 24.).1.iter().any(|&alpha| alpha != 0));
+        }
+    }
+
     #[test]
     fn renders_devanagari_hindi_via_system_fallback() {
         for bold in [false, true] {

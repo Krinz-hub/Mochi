@@ -6,7 +6,7 @@
 
 **Talk or type to get things done on your computer.**
 
-An open-source native desktop assistant built in Rust — combining a floating command bar and notch, accessibility inspection, screen context, optional local voice transcription, and your existing AI subscriptions or API keys.
+Mochi is an open-source desktop assistant for macOS, Windows and Linux, built in Rust. Ask a question, open an app or give Mochi a multi-step task from the floating command bar. Use your preferred AI model and optionally transcribe speech on your device.
 
 *Formerly Opentalk · MIT License · Not affiliated with OpenAI*
 
@@ -27,13 +27,13 @@ An open-source native desktop assistant built in Rust — combining a floating c
 
 ## Downloads
 
-The repository is now **[`Krinz-hub/Mochi`](https://github.com/Krinz-hub/Mochi)** (formerly `Krinz-hub/Opentalk`, which redirects here). See [CHANGELOG.md](CHANGELOG.md) for what changed in **5.1.0**.
+[Mochi 5.1.2](https://github.com/Krinz-hub/Mochi/releases/tag/v5.1.2) separates chat from desktop actions, tracks progress on longer tasks and filters interruptions during voice commands. See the [changelog](CHANGELOG.md) and [performance measurements](docs/before-after-improvements.md).
 
-| Platform | Available on `v5.1.0` | Notes |
+| Platform | 5.1.2 downloads | Availability |
 | --- | --- | --- |
-| **Windows** | [Opentalk-Setup.exe](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.0/Opentalk-Setup.exe) · [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.0/SHA256SUMS-Windows.txt) | Published on [`v5.1.0`](https://github.com/Krinz-hub/Mochi/releases/tag/v5.1.0). Installs per-user to `%LOCALAPPDATA%\Programs\Opentalk\opentalk.exe` with a `Mochi` Start menu shortcut. |
-| **macOS (Apple Silicon, macOS 14+)** | Not published yet — [build from source](#build-and-run-from-source) | The `v5.1.0` macOS workflow failed at Developer ID certificate import. The previous [`v5.0.0`](https://github.com/Krinz-hub/Mochi/releases/tag/v5.0.0) release still carries legacy Opentalk binaries (`Opentalk-macOS-arm64.dmg` · `SHA256SUMS-macOS.txt`). |
-| **Linux (`x86_64` / `aarch64`)** | Not attached to Releases — [build from source](#build-and-run-from-source) | [`linux-release.yml`](.github/workflows/linux-release.yml) builds artifacts on `v*` tags but does not upload them to GitHub Releases. Follow [docs/linux.md](docs/linux.md) and install with `./scripts/install-linux.sh`. |
+| Windows | [Mochi-Setup.exe](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/Mochi-Setup.exe) · [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/SHA256SUMS-Windows.txt) | Installs per user. See the [Devanagari font limitation](#known-limitations-and-release-gaps). |
+| macOS 14+ on Apple Silicon | [Build from source](#build-and-run-from-source) | A signed installer is pending Developer ID configuration. |
+| Linux x86-64 and ARM64 | [GitHub Actions artifacts](https://github.com/Krinz-hub/Mochi/actions/runs/52995374959) · [Build from source](#build-and-run-from-source) | Both architectures passed build checks. Artifact downloads require GitHub sign-in and expire. |
 
 ---
 
@@ -163,8 +163,7 @@ API keys are stored in the local per-user configuration file (not an OS keychain
 
 ### Known Limitations and Release Gaps
 
-- **Incomplete `v5.1.0` binaries:** Only Windows (`Opentalk-Setup.exe`, legacy filename) is published on `v5.1.0`. The macOS release workflow failed at `Import Apple Developer ID certificate`, and the Linux workflow builds artifacts without publishing them to Releases.
-- **Windows CI failure on `main`:** `Test workspace` failed on commit `6d72162` (even though `Publish Mochi for Windows` succeeded for `v5.1.0`).
+- **Windows text rendering in 5.1.2** can miss Hindi, Marathi or Nepali glyphs when the system lacks a compatible font. The source on main adds [Noto Sans Devanagari 2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007) as a fallback under the [SIL Open Font License](assets/fonts/NotoSansDevanagari-OFL.txt). The published 5.1.2 installer predates that fix.
 - **Auto-updater signing:** Detached Ed25519 signature verification is wired in [`crates/mochi-app/src/updates.rs`](crates/mochi-app/src/updates.rs), but `PINNED_RELEASE_PUBKEY_HEX` is currently empty. Until built with `MOCHI_RELEASE_PUBKEY` (or legacy `OPENTALK_RELEASE_PUBKEY`), updates verify HTTPS, byte size, and GitHub's SHA-256 asset digest only.
 - **macOS signing & Gatekeeper:** `scripts/package-mac.sh` requires a Developer ID Application certificate. Ad-hoc local builds can trigger Gatekeeper warnings and one-time permission re-prompts.
 - **Plain local config for API keys:** Credentials are stored in the local per-user config file rather than an OS keychain.
@@ -175,7 +174,7 @@ API keys are stored in the local per-user configuration file (not an OS keychain
 
 ### Planned / Not Yet Shipped
 
-- Signed, notarized macOS `v5.1.0+` release assets, Linux binaries attached directly to GitHub Releases, and green Windows CI.
+- Signed, notarized macOS release assets and Linux binaries attached directly to GitHub Releases.
 - Pinned Ed25519 release signature verification enabled in release CI and optional OS keychain storage for API keys.
 - Live demo recording of real end-to-end tasks.
 - Aligning internal repository URL constants and GitHub repository metadata with the Mochi brand.
