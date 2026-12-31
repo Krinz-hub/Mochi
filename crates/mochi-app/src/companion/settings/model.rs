@@ -209,6 +209,7 @@ pub(super) fn model_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
 
     let reflex_status = mochi_providers::discover_local_reflex();
     let onejev_status = mochi_providers::discover_onejev();
+    let tokens = token_usage_card(s, k, stack);
     let speed = ultra_fast_card(s, k, stack, &reflex_status, &onejev_status);
 
     let (execution, local_models) = {
@@ -565,6 +566,7 @@ pub(super) fn model_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
     );
     col().gap(16.)
         .child(active_card)
+        .child(tokens)
         .child(speed)
         .child(row().child(Button::new(if s.advanced_model { "Hide advanced settings" } else { "Advanced settings" })
             .variant(ButtonVariant::Neutral)
@@ -572,6 +574,196 @@ pub(super) fn model_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
             .build(k).key("toggle-advanced-model")))
         .children(s.advanced_model.then(|| section_card("Execution", execution)))
         .children(s.advanced_model.then(|| section_card("Local models", local_models)))
+}
+
+pub(super) fn token_usage_card(s: &CompanionState, k: &Kit, stack: bool) -> El {
+    let snap = &s.token_snapshot;
+    let selected_model = s.cfg_snapshot.model.trim();
+    let (used, window, remaining, win_exact) =
+        snap.for_selected_model(&s.cfg_snapshot.provider, selected_model);
+    let ratio = if window > 0 {
+        (used as f64 / window as f64).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let bar_color = if ratio >= 0.90 {
+        warning_color()
+    } else if ratio >= 0.75 {
+        crate::theme::warning()
+    } else {
+        accent()
+    };
+    let saved_total = snap.total_saved_tokens();
+    let has_data = snap.session_turns > 0 || saved_total > 0 || snap.in_flight;
+    let status_pill = if snap.in_flight {
+        pill_badge(&format!("Live · {:.1} tok/s", snap.rate_tps), success_color())
+    } else if snap.session_turns > 0 {
+        pill_badge(
+            if snap.exact_turns == snap.session_turns {
+                "Reported"
+            } else if snap.exact_turns > 0 {
+                "Mixed"
+            } else {
+                "Estimated"
+            },
+            if snap.exact_turns == snap.session_turns {
+                info_color()
+            } else {
+                text_muted()
+            },
+        )
+    } else {
+        pill_badge("Idle", text_dim())
+    };
+
+    let rate_value = if snap.rate_tps > 0.0 {
+        format!("{:.1} tok/s", snap.rate_tps)
+    } else {
+        "—".into()
+    };
+    let rate_sub = if snap.in_flight {
+        format!("Avg {:.1} tok/s", snap.avg_rate_tps)
+    } else if snap.session_turns > 0 {
+        format!("Last · avg {:.1}", snap.avg_rate_tps)
+    } else {
+        "No output yet".into()
+    };
+    let used_pct = ratio * 100.0;
+    let used_sub = format!("{used_pct:.1}% of {}", format_tokens(window));
+    let rem_sub = format!("{} window", if win_exact { "reported" } else { "est." });
+    let saved_sub = if snap.local_turns_saved > 0 {
+        format!("{} local turn{}", snap.local_turns_saved, if snap.local_turns_saved == 1 { "" } else { "s" })
+    } else if snap.saved_cache_tokens > 0 {
+        "Cache hits".into()
+    } else if snap.saved_dedup_tokens > 0 || snap.saved_compaction_tokens > 0 {
+        "Warm + dedup".into()
+    } else {
+        "None yet".into()
+    };
+
+    let tile = |key: &'static str, title: &str, value: String, sub: String, val_color: Color| {
+        col().key(key).grow(1.).shrink().min_w(0.).px(12.).py(10.).gap(3.)
+            .radius(crate::theme::R_MD)
+            .fill(bg_code())
+            .border(1., border_subtle())
+            .child(text(title.to_owned()).font(inter_style(11.5, 480.).lh(15.)).color(text_dim()))
+            .child(text(value).font(inter_style(19., 640.).lh(24.)).color(val_color).truncate())
+            .child(text(sub).font(inter_style(11., 440.).lh(14.)).color(text_muted()).truncate())
+    };
+    let t_rate = tile("tok-rate", "Token rate", rate_value, rate_sub, if snap.in_flight { success_color() } else { text_primary() });
+    let t_used = tile("tok-used", "In use", format_tokens(used), used_sub, text_primary());
+    let t_rem = tile("tok-remaining", "Remaining", format_tokens(remaining), rem_sub, text_primary());
+    let t_saved = tile("tok-saved", "Tokens saved", format_tokens(saved_total), saved_sub, if saved_total > 0 { success_color() } else { text_primary() });
+    let tiles = if stack {
+        col().w_full().gap(8.)
+            .child(row().w_full().gap(8.).child(t_rate).child(t_used))
+            .child(row().w_full().gap(8.).child(t_rem).child(t_saved))
+    } else {
+        row().w_full().gap(10.).child(t_rate).child(t_used).child(t_rem).child(t_saved)
+    };
+
+    let usage_bar = col().w_full().gap(6.)
+        .child(row().w_full().items_center().justify_between().gap(8.)
+            .child(text(format!("Context · {}", if selected_model.is_empty() { "No model" } else { selected_model }))
+                .font(inter_style(12., 500.).lh(16.)).color(text_primary()).truncate())
+            .child(text(format!("{} / {} ({used_pct:.1}%)", format_tokens(used), format_tokens(window)))
+                .font(inter_style(11.5, 460.).lh(15.)).color(text_muted())))
+        .child(row().w_full().h(6.).radius(3.).fill(bg_hover())
+            .child(el().w_frac(if used > 0 { ratio.max(0.01) } else { 0.0 }).h_full().radius(3.).fill(bar_color)));
+
+    let model_entry = (!selected_model.is_empty())
+        .then(|| snap.by_model.get(selected_model))
+        .flatten();
+    let model_summary = if let Some(m) = model_entry {
+        let mut parts = vec![
+            format!("{} in", format_tokens(m.input_tokens)),
+            format!("{} out", format_tokens(m.output_tokens)),
+        ];
+        if m.reasoning_tokens > 0 {
+            parts.push(format!("{} think", format_tokens(m.reasoning_tokens)));
+        }
+        format!("{} · {} turn{}", parts.join(" · "), m.turns, if m.turns == 1 { "" } else { "s" })
+    } else {
+        "0 turns on this model".into()
+    };
+    let turn_summary = if snap.in_flight || snap.session_turns > 0 {
+        let src_tag = if snap.in_flight {
+            "live"
+        } else if snap.last_turn_exact {
+            "exact"
+        } else {
+            "est."
+        };
+        let mut parts = vec![
+            format!("{} in", format_tokens(snap.last_turn_input)),
+            format!("{} out", format_tokens(snap.last_turn_output)),
+        ];
+        if snap.last_turn_reasoning > 0 {
+            parts.push(format!("{} think", format_tokens(snap.last_turn_reasoning)));
+        }
+        if !snap.in_flight && snap.last_turn_ms > 0 {
+            parts.push(format!("{} ms", snap.last_turn_ms));
+        }
+        format!("{} ({src_tag})", parts.join(" · "))
+    } else {
+        "—".into()
+    };
+    let saved_breakdown = format!(
+        "Cache {} · Warm/dedup {} · Local {} · Compacted {}",
+        format_tokens(snap.saved_cache_tokens),
+        format_tokens(snap.saved_dedup_tokens),
+        format_tokens(snap.saved_local_tokens),
+        format_tokens(snap.saved_compaction_tokens),
+    );
+
+    let detail_row = |label: &str, value: String| {
+        (if stack { col().w_full().gap(2.) } else { row().w_full().items_center().justify_between().gap(12.) })
+            .py(6.)
+            .border_sides([1., 0., 0., 0.], border_subtle())
+            .child(text(label.to_owned()).font(inter_style(12., 470.).lh(16.)).color(text_muted()))
+            .child(text(value).font(inter_style(12., 540.).lh(16.)).color(text_primary()).wrap())
+    };
+    let mut details = col().w_full().px(12.).py(4.).radius(crate::theme::R_MD)
+        .fill(bg_code()).border(1., border_subtle())
+        .child((if stack { col().w_full().gap(2.) } else { row().w_full().items_center().justify_between().gap(12.) })
+            .py(6.)
+            .child(text(if snap.in_flight { "Current turn" } else { "Last turn" })
+                .font(inter_style(12., 470.).lh(16.)).color(text_muted()))
+            .child(text(turn_summary).font(inter_style(12., 540.).lh(16.)).color(text_primary()).wrap()))
+        .child(detail_row("This model total", model_summary));
+    if snap.session_turns > 0 && model_entry.is_none_or(|m| m.turns < snap.session_turns) {
+        details = details.child(detail_row(
+            "Session total",
+            format!(
+                "{} ({} turns · {} in / {} out)",
+                format_tokens(snap.session_total_tokens),
+                snap.session_turns,
+                format_tokens(snap.session_input_tokens),
+                format_tokens(snap.session_output_tokens),
+            ),
+        ));
+    }
+    details = details.child(detail_row("Savings breakdown", saved_breakdown));
+
+    let header = row().w_full().items_center().justify_between().flex_wrap().gap(10.)
+        .child(row().items_center().gap(8.).flex_wrap()
+            .child(text("Live token usage").font(inter_style(16., 570.).lh(22.)).color(text_primary()))
+            .child(status_pill))
+        .child(Button::new("Reset")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .disabled(!has_data)
+            .on_press(|s: &mut CompanionState| s.reset_token_usage())
+            .build(k)
+            .key("btn-reset-tokens"));
+
+    col().key("token-usage-card").w_full().gap(14.)
+        .px(22.).py(20.).radius(16.).fill(bg_surface())
+        .border(1., if snap.in_flight { accent().alpha(0.28) } else { border_subtle() })
+        .child(header)
+        .child(tiles)
+        .child(usage_bar)
+        .child(details)
 }
 
 pub(super) fn ultra_fast_card(

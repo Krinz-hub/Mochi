@@ -1,4 +1,5 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
+use crate::tokens::{estimate_tokens, TurnUsage};
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
 use anyhow::{anyhow, Context, Result};
 use mochi_core::{ByokConfig, ProviderKind, ReasoningEffort};
@@ -241,6 +242,12 @@ pub async fn run_cli_turn_with_opts(
     let mut lines = BufReader::new(stdout).lines();
     let mut raw_text = String::new();
     let mut thoughts = String::new();
+    let mut usage: Option<TurnUsage> = None;
+    let resuming_session = matches!(kind, ProviderKind::OpenCode | ProviderKind::Grok)
+        && opts
+            .resume_session
+            .as_ref()
+            .is_some_and(|(_, resuming)| *resuming);
 
     let read_future = async {
         while let Some(line) = lines.next_line().await? {
@@ -267,11 +274,14 @@ pub async fn run_cli_turn_with_opts(
                                     }
                                 }
                             }
-                        } else if evt.get("type").and_then(|v| v.as_str()) == Some("result")
-                            && raw_text.is_empty()
-                        {
-                            if let Some(r) = evt.get("result").and_then(|v| v.as_str()) {
-                                raw_text.push_str(r);
+                        } else if evt.get("type").and_then(|v| v.as_str()) == Some("result") {
+                            if let Some(u) = crate::claude_stream::extract_claude_result_usage(&evt) {
+                                usage = Some(u);
+                            }
+                            if raw_text.is_empty() {
+                                if let Some(r) = evt.get("result").and_then(|v| v.as_str()) {
+                                    raw_text.push_str(r);
+                                }
                             }
                         }
                     }
@@ -327,10 +337,17 @@ pub async fn run_cli_turn_with_opts(
         .await.context("Provider did not close after returning its response")??;
     anyhow::ensure!(status.success() || !raw_text.trim().is_empty(),
         "{} exited with {status}. Check sign-in under Settings → Providers.", kind.short_name());
+    let saved_prompt_tokens = if resuming_session && !req.system_prompt.is_empty() {
+        estimate_tokens(&req.system_prompt)
+    } else {
+        0
+    };
     Ok(TurnResponse {
         raw_text,
         thoughts,
         elapsed_ms: started.elapsed().as_millis() as u64,
+        usage,
+        saved_prompt_tokens,
     })
 }
 
@@ -347,8 +364,8 @@ pub async fn run_byok_turn(
         .timeout(Duration::from_secs(60))
         .build()?;
 
-    let raw_text = match kind {
-        ProviderKind::FreebuffByok => crate::freebuff::send(byok, req, &[]).await?.0,
+    let (raw_text, usage) = match kind {
+        ProviderKind::FreebuffByok => (crate::freebuff::send(byok, req, &[]).await?.0, None),
         ProviderKind::OpenAiByok => {
             if byok.openai_api_key.trim().is_empty() {
                 return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
@@ -384,10 +401,11 @@ pub async fn run_byok_turn(
             }
             let resp = request.send().await?;
             let resp: Value = crate::byok::ensure_success(resp, key).await?.json().await?;
-            resp.pointer("/choices/0/message/content")
+            let text = resp.pointer("/choices/0/message/content")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .to_string()
+                .to_string();
+            (text, crate::byok::extract_openai_usage(&resp))
         }
         ProviderKind::AnthropicByok => {
             if byok.anthropic_api_key.trim().is_empty() {
@@ -429,10 +447,11 @@ pub async fn run_byok_turn(
                 .send()
                 .await?;
             let resp: Value = crate::byok::ensure_success(resp, key).await?.json().await?;
-            resp.pointer("/content/0/text")
+            let text = resp.pointer("/content/0/text")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .to_string()
+                .to_string();
+            (text, resp.get("usage").and_then(crate::byok::extract_anthropic_usage))
         }
         ProviderKind::GeminiByok => {
             if byok.gemini_api_key.trim().is_empty() {
@@ -471,10 +490,11 @@ pub async fn run_byok_turn(
                 .send()
                 .await?;
             let resp: Value = crate::byok::ensure_success(resp, key).await?.json().await?;
-            resp.pointer("/candidates/0/content/parts/0/text")
+            let text = resp.pointer("/candidates/0/content/parts/0/text")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .to_string()
+                .to_string();
+            (text, crate::byok::extract_gemini_usage(&resp))
         }
         _ => return Err(anyhow!("not a BYOK provider")),
     };
@@ -483,6 +503,8 @@ pub async fn run_byok_turn(
         raw_text,
         thoughts: String::new(),
         elapsed_ms: started.elapsed().as_millis() as u64,
+        usage,
+        saved_prompt_tokens: 0,
     })
 }
 

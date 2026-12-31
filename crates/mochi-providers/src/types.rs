@@ -78,6 +78,9 @@ pub struct TurnResponse {
     pub raw_text: String,
     pub thoughts: String,
     pub elapsed_ms: u64,
+    pub usage: Option<crate::tokens::TurnUsage>,
+    /// Estimated prompt tokens skipped via warm session reuse or stripped prior images.
+    pub saved_prompt_tokens: u64,
 }
 
 /// Capabilities advertised by a provider transport (DIVE2.md §3).

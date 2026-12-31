@@ -1,4 +1,5 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
+use crate::tokens::{estimate_tokens, TurnUsage};
 use crate::types::{ChatImage, TurnDelta, TurnRequest, TurnResponse};
 use anyhow::{anyhow, Context, Result};
 use mochi_core::{ProviderKind, ReasoningEffort};
@@ -28,11 +29,13 @@ struct ClaudeTurnDone {
     is_error: bool,
     result_text: String,
     fallback_text: String,
+    usage: Option<TurnUsage>,
 }
 
 struct ActiveClaudeTurn {
     delta_tx: mpsc::UnboundedSender<TurnDelta>,
     fallback_text: String,
+    usage: Option<TurnUsage>,
     done_tx: Option<oneshot::Sender<ClaudeTurnDone>>,
 }
 
@@ -116,14 +119,24 @@ impl LiveClaudeProcess {
                             }
                         }
                     }
-                    ClaudeStreamEvent::Result { is_error, text } => {
+                    ClaudeStreamEvent::Usage(u) => {
+                        let mut guard = active_bg.lock().await;
+                        if let Some(active) = guard.as_mut() {
+                            merge_claude_usage(&mut active.usage, u);
+                        }
+                    }
+                    ClaudeStreamEvent::Result { is_error, text, usage } => {
                         let finished = active_bg.lock().await.take();
                         if let Some(mut active) = finished {
+                            if let Some(u) = usage {
+                                merge_claude_usage(&mut active.usage, u);
+                            }
                             if let Some(done_tx) = active.done_tx.take() {
                                 let _ = done_tx.send(ClaudeTurnDone {
                                     is_error,
                                     result_text: text,
                                     fallback_text: active.fallback_text,
+                                    usage: active.usage.map(TurnUsage::normalized),
                                 });
                             }
                         }
@@ -138,6 +151,7 @@ impl LiveClaudeProcess {
                         is_error: true,
                         result_text: "Claude stream-json process exited before result".into(),
                         fallback_text: active.fallback_text,
+                        usage: active.usage,
                     });
                 }
             }
@@ -292,6 +306,7 @@ impl WarmClaudeClient {
             *guard = Some(ActiveClaudeTurn {
                 delta_tx: local_tx,
                 fallback_text: String::new(),
+                usage: None,
                 done_tx: Some(done_tx),
             });
         }
@@ -380,10 +395,17 @@ impl WarmClaudeClient {
             proc.shutdown().await;
         }
 
+        let saved_prompt_tokens = if !include_sys && !req.system_prompt.is_empty() {
+            estimate_tokens(&req.system_prompt)
+        } else {
+            0
+        };
         Ok(TurnResponse {
             raw_text: text,
             thoughts,
             elapsed_ms: started.elapsed().as_millis() as u64,
+            usage: done.usage,
+            saved_prompt_tokens,
         })
     }
 
@@ -511,14 +533,67 @@ enum ClaudeStreamEvent {
     ThinkingDelta(String),
     TextDelta(String),
     AssistantFallback(String),
-    Result { is_error: bool, text: String },
+    Usage(TurnUsage),
+    Result { is_error: bool, text: String, usage: Option<TurnUsage> },
     Other,
+}
+
+fn merge_claude_usage(slot: &mut Option<TurnUsage>, incoming: TurnUsage) {
+    let cur = slot.get_or_insert(TurnUsage { exact: true, ..Default::default() });
+    if incoming.input_tokens > cur.input_tokens {
+        cur.input_tokens = incoming.input_tokens;
+    }
+    if incoming.cached_input_tokens > cur.cached_input_tokens {
+        cur.cached_input_tokens = incoming.cached_input_tokens;
+    }
+    if incoming.cache_creation_tokens > cur.cache_creation_tokens {
+        cur.cache_creation_tokens = incoming.cache_creation_tokens;
+    }
+    if incoming.output_tokens > cur.output_tokens {
+        cur.output_tokens = incoming.output_tokens;
+    }
+    if incoming.context_window.is_some() {
+        cur.context_window = incoming.context_window;
+    }
+    cur.total_tokens = cur.input_tokens.saturating_add(cur.output_tokens);
+    cur.exact = true;
+}
+
+pub(crate) fn extract_claude_result_usage(evt: &Value) -> Option<TurnUsage> {
+    let mut usage = evt.get("usage").and_then(crate::byok::extract_anthropic_usage);
+    let ctx = evt
+        .get("modelUsage")
+        .and_then(Value::as_object)
+        .and_then(|map| map.values().find_map(|v| v.get("contextWindow").and_then(Value::as_u64)));
+    if let Some(ref mut u) = usage {
+        if ctx.is_some() {
+            u.context_window = ctx;
+        }
+    }
+    usage
 }
 
 fn parse_claude_stream_line(evt: &Value) -> ClaudeStreamEvent {
     let etype = evt.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match etype {
         "stream_event" => {
+            if let Some(sub) = evt.pointer("/event/type").and_then(Value::as_str) {
+                if sub == "message_start" {
+                    if let Some(u) = evt
+                        .pointer("/event/message/usage")
+                        .and_then(crate::byok::extract_anthropic_usage)
+                    {
+                        return ClaudeStreamEvent::Usage(u);
+                    }
+                } else if sub == "message_delta" {
+                    if let Some(u) = evt
+                        .pointer("/event/usage")
+                        .and_then(crate::byok::extract_anthropic_usage)
+                    {
+                        return ClaudeStreamEvent::Usage(u);
+                    }
+                }
+            }
             if let Some(delta) = evt.pointer("/event/delta") {
                 let dtype = delta.get("type").and_then(|v| v.as_str()).unwrap_or("");
                 if dtype == "thinking_delta" {
@@ -561,7 +636,8 @@ fn parse_claude_stream_line(evt: &Value) -> ClaudeStreamEvent {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            ClaudeStreamEvent::Result { is_error, text }
+            let usage = extract_claude_result_usage(evt);
+            ClaudeStreamEvent::Result { is_error, text, usage }
         }
         _ => ClaudeStreamEvent::Other,
     }

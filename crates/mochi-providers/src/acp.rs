@@ -1,4 +1,5 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
+use crate::tokens::{estimate_tokens, TurnUsage};
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
 use anyhow::{anyhow, Context, Result};
 use mochi_core::{ProviderKind, ReasoningEffort};
@@ -29,6 +30,7 @@ pub struct WarmAcpClient {
     stdin: Arc<Mutex<ChildStdin>>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>,
     session_streams: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<TurnDelta>>>>,
+    session_windows: Arc<Mutex<HashMap<String, (Option<u64>, Option<u64>)>>>,
     next_id: AtomicU64,
     /// Tracks the JSON-RPC request ID of an in-flight `session/prompt` (0 = none).
     /// Cleared by the stdout reader thread when its response arrives — even if the caller dropped
@@ -71,6 +73,8 @@ impl WarmAcpClient {
             Arc::new(Mutex::new(HashMap::new()));
         let session_streams: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<TurnDelta>>>> =
             Arc::new(Mutex::new(HashMap::new()));
+        let session_windows: Arc<Mutex<HashMap<String, (Option<u64>, Option<u64>)>>> =
+            Arc::new(Mutex::new(HashMap::new()));
         let inflight_prompt_id = Arc::new(AtomicU64::new(0));
         let prompt_done_notify = Arc::new(Notify::new());
         let active_session_id: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
@@ -79,6 +83,7 @@ impl WarmAcpClient {
         // `session/update` notifications, and rejecting unsolicited native tool permissions.
         let pending_bg = Arc::clone(&pending);
         let streams_bg = Arc::clone(&session_streams);
+        let windows_bg = Arc::clone(&session_windows);
         let active_sid_bg = Arc::clone(&active_session_id);
         let stdin_bg = Arc::clone(&stdin);
         let inflight_bg = Arc::clone(&inflight_prompt_id);
@@ -168,6 +173,20 @@ impl WarmAcpClient {
                             .or_else(|| upd.get("type"))
                             .and_then(|v| v.as_str())
                             .unwrap_or("");
+                        if kind == "usage_update" {
+                            let target_sid = match msg_sid {
+                                Some(s) => Some(s),
+                                None => active_sid_bg.lock().await.clone(),
+                            };
+                            if let Some(sid) = target_sid {
+                                let used = upd.get("used").and_then(Value::as_u64);
+                                let size = upd.get("size").and_then(Value::as_u64).filter(|&s| s > 0);
+                                if used.is_some() || size.is_some() {
+                                    windows_bg.lock().await.insert(sid, (used, size));
+                                }
+                            }
+                            continue;
+                        }
                         let text = upd
                             .pointer("/content/text")
                             .and_then(|v| v.as_str())
@@ -206,6 +225,7 @@ impl WarmAcpClient {
             stdin,
             pending,
             session_streams,
+            session_windows,
             next_id: AtomicU64::new(1),
             inflight_prompt_id,
             prompt_done_notify,
@@ -637,10 +657,33 @@ impl WarmAcpClient {
                             text = fallback.to_string();
                         }
                     }
+                    let mut usage = extract_acp_usage(&res_val);
+                    let win_info = self.session_windows.lock().await.get(&session_id).copied();
+                    if let Some((used_opt, size_opt)) = win_info {
+                        if let Some(ref mut u) = usage {
+                            if u.context_window.is_none() {
+                                u.context_window = size_opt;
+                            }
+                        } else if let Some(used) = used_opt {
+                            usage = Some(TurnUsage {
+                                input_tokens: used,
+                                context_window: size_opt,
+                                exact: true,
+                                ..Default::default()
+                            }.normalized());
+                        }
+                    }
+                    let saved_prompt_tokens = if !need_new && !req.system_prompt.is_empty() {
+                        estimate_tokens(&req.system_prompt)
+                    } else {
+                        0
+                    };
                     return Ok(TurnResponse {
                         raw_text: text,
                         thoughts,
                         elapsed_ms: started.elapsed().as_millis() as u64,
+                        usage,
+                        saved_prompt_tokens,
                     });
                 }
                 Err(err) if attempts < 3 && is_session_busy_or_cancelling(&err) => {
@@ -870,6 +913,57 @@ impl WarmAcpClient {
             let _ = child.kill().await;
         }
     }
+}
+
+fn extract_acp_usage(res_val: &Value) -> Option<TurnUsage> {
+    let u = res_val
+        .get("usage")
+        .or_else(|| res_val.pointer("/_meta/usage"))?;
+    let input = u
+        .get("inputTokens")
+        .or_else(|| u.get("input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = u
+        .get("outputTokens")
+        .or_else(|| u.get("output_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = u
+        .get("cachedReadTokens")
+        .or_else(|| u.get("cache_read_input_tokens"))
+        .or_else(|| u.get("cachedInputTokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning = u
+        .get("thoughtTokens")
+        .or_else(|| u.get("reasoning_tokens"))
+        .or_else(|| u.get("reasoningTokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = u
+        .get("totalTokens")
+        .or_else(|| u.get("total_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let context_window = u
+        .get("contextWindow")
+        .or_else(|| u.get("context_window"))
+        .and_then(Value::as_u64)
+        .filter(|&w| w > 0);
+    (input > 0 || output > 0 || total > 0).then(|| {
+        TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+            cache_creation_tokens: 0,
+            reasoning_tokens: reasoning,
+            total_tokens: total,
+            context_window,
+            exact: true,
+        }
+        .normalized()
+    })
 }
 
 fn is_session_busy_or_cancelling(err: &anyhow::Error) -> bool {

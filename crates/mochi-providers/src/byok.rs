@@ -1,3 +1,4 @@
+use crate::tokens::{estimate_images_tokens, TurnUsage};
 use crate::types::{TurnDelta, TurnRequest, TurnResponse};
 use anyhow::{anyhow, Result};
 use mochi_core::{ByokConfig, ProviderKind, ReasoningEffort};
@@ -19,6 +20,8 @@ struct ByokSession {
     /// Multi-turn `(user_text, assistant_text)` history (prior images omitted to keep payloads fast
     /// while preserving full step memory and prompt prefix KV-cache!).
     turns: Vec<(String, String)>,
+    /// Estimated tokens of screenshots stripped from prior turns instead of re-uploaded.
+    prior_image_tokens: u64,
 }
 
 /// OpenCode's gateway (zen/go) routes by a stable per-conversation session header.
@@ -164,13 +167,16 @@ impl WarmByokClient {
             new_session: true,
         };
         let empty: Vec<(String, String)> = Vec::new();
-        let (raw_text, _) = match kind {
+        let (raw_text, _, _) = match kind {
             ProviderKind::OpenAiByok => {
                 let session = format!("ses_{}", uuid::Uuid::new_v4().simple());
                 self.send_openai(byok, &req, &empty, &session, None).await?
             }
             ProviderKind::AnthropicByok => self.send_anthropic(byok, &req, &empty, None).await?,
-            ProviderKind::FreebuffByok => crate::freebuff::send(byok, &req, &empty).await?,
+            ProviderKind::FreebuffByok => {
+                let (t, th) = crate::freebuff::send(byok, &req, &empty).await?;
+                (t, th, None)
+            }
             ProviderKind::GeminiByok => self.send_gemini(byok, &req, &empty, None).await?,
             _ => return Err(anyhow!("not a BYOK provider")),
         };
@@ -185,7 +191,7 @@ impl WarmByokClient {
         delta_tx: Option<mpsc::UnboundedSender<TurnDelta>>,
     ) -> Result<TurnResponse> {
         let started = Instant::now();
-        let (history, session_id) = {
+        let (history, session_id, saved_prompt_tokens) = {
             let mut guard = self.sessions.lock().await;
             let entry = guard.entry(kind.clone()).or_default();
             if req.new_session
@@ -196,11 +202,12 @@ impl WarmByokClient {
                 entry.system_prompt = req.system_prompt.clone();
                 entry.turns.clear();
                 entry.session_id.clear();
+                entry.prior_image_tokens = 0;
             }
             if entry.session_id.is_empty() {
                 entry.session_id = format!("ses_{}", uuid::Uuid::new_v4().simple());
             }
-            (entry.turns.clone(), entry.session_id.clone())
+            (entry.turns.clone(), entry.session_id.clone(), entry.prior_image_tokens)
         };
 
         let fut = async {
@@ -211,7 +218,10 @@ impl WarmByokClient {
                 ProviderKind::AnthropicByok => {
                     self.send_anthropic(byok, req, &history, delta_tx.as_ref()).await
                 }
-                ProviderKind::FreebuffByok => crate::freebuff::send(byok, req, &history).await,
+                ProviderKind::FreebuffByok => {
+                    let (t, th) = crate::freebuff::send(byok, req, &history).await?;
+                    Ok((t, th, None))
+                }
                 ProviderKind::GeminiByok => {
                     self.send_gemini(byok, req, &history, delta_tx.as_ref()).await
                 }
@@ -220,7 +230,7 @@ impl WarmByokClient {
         };
 
         let cancel = self.cancel_notify.notified();
-        let (raw_text, thoughts) = tokio::select! {
+        let (raw_text, thoughts, usage) = tokio::select! {
             biased;
             _ = cancel => return Err(anyhow!("BYOK request cancelled")),
             res = fut => res?,
@@ -233,6 +243,9 @@ impl WarmByokClient {
             let compact_user = if req.images.is_empty() {
                 req.prompt.clone()
             } else {
+                entry.prior_image_tokens = entry
+                    .prior_image_tokens
+                    .saturating_add(estimate_images_tokens(&req.images));
                 format!("[{} screenshot(s) attached]\n{}", req.images.len(), req.prompt)
             };
             entry.turns.push((compact_user, raw_text.clone()));
@@ -246,6 +259,8 @@ impl WarmByokClient {
             raw_text,
             thoughts,
             elapsed_ms: started.elapsed().as_millis() as u64,
+            usage,
+            saved_prompt_tokens,
         })
     }
 
@@ -256,7 +271,7 @@ impl WarmByokClient {
         history: &[(String, String)],
         session_id: &str,
         delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
-    ) -> Result<(String, String)> {
+    ) -> Result<(String, String, Option<TurnUsage>)> {
         let key = byok.openai_api_key.trim();
         if key.is_empty() {
             return Err(anyhow!("OpenAI API key is empty — set it in Settings"));
@@ -295,7 +310,8 @@ impl WarmByokClient {
         let mut body = json!({
             "model": req.model,
             "messages": messages,
-            "stream": true
+            "stream": true,
+            "stream_options": { "include_usage": true }
         });
         if is_openai_reasoning_model(&req.model) {
             body["reasoning_effort"] = json!(openai_reasoning_effort(&req.model, req.effort));
@@ -330,7 +346,7 @@ impl WarmByokClient {
         req: &TurnRequest,
         history: &[(String, String)],
         delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
-    ) -> Result<(String, String)> {
+    ) -> Result<(String, String, Option<TurnUsage>)> {
         let key = byok.anthropic_api_key.trim();
         if key.is_empty() {
             return Err(anyhow!("Anthropic API key is empty — set it in Settings"));
@@ -407,7 +423,7 @@ impl WarmByokClient {
         req: &TurnRequest,
         history: &[(String, String)],
         delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
-    ) -> Result<(String, String)> {
+    ) -> Result<(String, String, Option<TurnUsage>)> {
         let key = byok.gemini_api_key.trim();
         if key.is_empty() {
             return Err(anyhow!("Gemini API key is empty — set it in Settings"));
@@ -458,7 +474,7 @@ impl WarmByokClient {
             let patience = (!last).then_some(self.gemini_patience);
             let (answer, started) = self.ask_gemini(&url, key, &body, delta_tx, patience).await;
             let refusal = match &answer {
-                Ok((text, _)) if text.trim().is_empty() => Some("empty answer".to_string()),
+                Ok((text, _, _)) if text.trim().is_empty() => Some("empty answer".to_string()),
                 // After the first word its actions may already run, so an error stands.
                 Err(e) if !started => {
                     let e = format!("{e:#}");
@@ -491,7 +507,7 @@ impl WarmByokClient {
         body: &Value,
         delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
         patience: Option<Duration>,
-    ) -> (Result<(String, String)>, bool) {
+    ) -> (Result<(String, String, Option<TurnUsage>)>, bool) {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let answer = async {
             // reqwest errors include the URL, so the key must not be part of it.
@@ -638,7 +654,7 @@ async fn read_sse_or_json(
     mut resp: reqwest::Response,
     vendor: SseVendor,
     delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
-) -> Result<(String, String)> {
+) -> Result<(String, String, Option<TurnUsage>)> {
     let is_sse = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -648,11 +664,13 @@ async fn read_sse_or_json(
     if !is_sse {
         let body: Value = resp.json().await?;
         let text = extract_non_stream_text(&body, vendor);
-        return Ok((text, String::new()));
+        let usage = extract_vendor_usage(&body, vendor);
+        return Ok((text, String::new(), usage));
     }
 
     let mut text = String::new();
     let mut thoughts = String::new();
+    let mut usage: Option<TurnUsage> = None;
     // Keep raw bytes until a line is complete: a chunk can end inside a multi-byte character.
     let mut buf: Vec<u8> = Vec::new();
 
@@ -670,7 +688,7 @@ async fn read_sse_or_json(
             let Ok(evt) = serde_json::from_str::<Value>(data) else {
                 continue;
             };
-            consume_sse_event(&evt, vendor, &mut text, &mut thoughts, delta_tx);
+            consume_sse_event(&evt, vendor, &mut text, &mut thoughts, &mut usage, delta_tx);
         }
     }
 
@@ -679,12 +697,109 @@ async fn read_sse_or_json(
     if let Some(data) = tail.trim().strip_prefix("data:").map(str::trim) {
         if !data.is_empty() && data != "[DONE]" {
             if let Ok(evt) = serde_json::from_str::<Value>(data) {
-                consume_sse_event(&evt, vendor, &mut text, &mut thoughts, delta_tx);
+                consume_sse_event(&evt, vendor, &mut text, &mut thoughts, &mut usage, delta_tx);
             }
         }
     }
 
-    Ok((text, thoughts))
+    Ok((text, thoughts, usage.map(TurnUsage::normalized)))
+}
+
+pub(crate) fn extract_openai_usage(val: &Value) -> Option<TurnUsage> {
+    let u = val.get("usage")?;
+    let input = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let output = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let cached = u
+        .pointer("/prompt_tokens_details/cached_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning = u
+        .pointer("/completion_tokens_details/reasoning_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = u.get("total_tokens").and_then(Value::as_u64).unwrap_or(0);
+    (input > 0 || output > 0 || total > 0).then(|| {
+        TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+            cache_creation_tokens: 0,
+            reasoning_tokens: reasoning,
+            total_tokens: total,
+            context_window: None,
+            exact: true,
+        }
+        .normalized()
+    })
+}
+
+pub(crate) fn extract_anthropic_usage(u: &Value) -> Option<TurnUsage> {
+    let base_in = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let cache_read = u
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_create = u
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let input = base_in.saturating_add(cache_read).saturating_add(cache_create);
+    (input > 0 || output > 0).then(|| {
+        TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cache_read,
+            cache_creation_tokens: cache_create,
+            reasoning_tokens: 0,
+            total_tokens: input.saturating_add(output),
+            context_window: None,
+            exact: true,
+        }
+        .normalized()
+    })
+}
+
+pub(crate) fn extract_gemini_usage(val: &Value) -> Option<TurnUsage> {
+    let u = val.get("usageMetadata")?;
+    let input = u.get("promptTokenCount").and_then(Value::as_u64).unwrap_or(0);
+    let output = u
+        .get("candidatesTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = u
+        .get("cachedContentTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning = u
+        .get("thoughtsTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = u
+        .get("totalTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| input.saturating_add(output).saturating_add(reasoning));
+    (input > 0 || output > 0 || total > 0).then(|| {
+        TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+            cache_creation_tokens: 0,
+            reasoning_tokens: reasoning,
+            total_tokens: total,
+            context_window: None,
+            exact: true,
+        }
+        .normalized()
+    })
+}
+
+fn extract_vendor_usage(val: &Value, vendor: SseVendor) -> Option<TurnUsage> {
+    match vendor {
+        SseVendor::OpenAi => extract_openai_usage(val),
+        SseVendor::Anthropic => val.get("usage").and_then(extract_anthropic_usage),
+        SseVendor::Gemini => extract_gemini_usage(val),
+    }
 }
 
 fn consume_sse_event(
@@ -692,10 +807,14 @@ fn consume_sse_event(
     vendor: SseVendor,
     text: &mut String,
     thoughts: &mut String,
+    usage: &mut Option<TurnUsage>,
     delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
 ) {
     match vendor {
         SseVendor::OpenAi => {
+            if let Some(u) = extract_openai_usage(evt) {
+                *usage = Some(u);
+            }
             if let Some(delta) = evt.pointer("/choices/0/delta") {
                 if let Some(th) = delta
                     .get("reasoning_content")
@@ -720,7 +839,30 @@ fn consume_sse_event(
             }
         }
         SseVendor::Anthropic => {
-            if evt.get("type").and_then(|v| v.as_str()) == Some("content_block_delta") {
+            let etype = evt.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if etype == "message_start" {
+                if let Some(u) = evt.pointer("/message/usage").and_then(extract_anthropic_usage) {
+                    *usage = Some(u);
+                }
+            } else if etype == "message_delta" {
+                if let Some(u) = evt.get("usage").and_then(extract_anthropic_usage) {
+                    let slot = usage.get_or_insert(TurnUsage { exact: true, ..Default::default() });
+                    if u.input_tokens > slot.input_tokens {
+                        slot.input_tokens = u.input_tokens;
+                    }
+                    if u.cached_input_tokens > slot.cached_input_tokens {
+                        slot.cached_input_tokens = u.cached_input_tokens;
+                    }
+                    if u.cache_creation_tokens > slot.cache_creation_tokens {
+                        slot.cache_creation_tokens = u.cache_creation_tokens;
+                    }
+                    if u.output_tokens > 0 {
+                        slot.output_tokens = u.output_tokens;
+                    }
+                    slot.total_tokens = slot.input_tokens.saturating_add(slot.output_tokens);
+                    slot.exact = true;
+                }
+            } else if etype == "content_block_delta" {
                 if let Some(delta) = evt.get("delta") {
                     let dtype = delta.get("type").and_then(|v| v.as_str()).unwrap_or("");
                     if dtype == "thinking_delta" {
@@ -746,6 +888,9 @@ fn consume_sse_event(
             }
         }
         SseVendor::Gemini => {
+            if let Some(u) = extract_gemini_usage(evt) {
+                *usage = Some(u);
+            }
             if let Some(parts) = evt
                 .pointer("/candidates/0/content/parts")
                 .and_then(|v| v.as_array())
@@ -1221,6 +1366,39 @@ mod tests {
         let reqs = srv.await.unwrap();
         assert!(reqs[0].contains("streamGenerateContent?alt=sse"));
         assert!(reqs[0].contains("\"thinkingBudget\":0"));
+    }
+
+    #[test]
+    fn extracts_usage_from_openai_anthropic_and_gemini_payloads() {
+        let oa = extract_openai_usage(&json!({
+            "usage": {
+                "prompt_tokens": 1200,
+                "completion_tokens": 180,
+                "total_tokens": 1380,
+                "prompt_tokens_details": { "cached_tokens": 700 },
+                "completion_tokens_details": { "reasoning_tokens": 60 }
+            }
+        })).unwrap();
+        assert_eq!((oa.input_tokens, oa.output_tokens, oa.cached_input_tokens, oa.reasoning_tokens, oa.total_tokens, oa.exact), (1200, 180, 700, 60, 1380, true));
+
+        let ant = extract_anthropic_usage(&json!({
+            "input_tokens": 300,
+            "cache_read_input_tokens": 900,
+            "cache_creation_input_tokens": 100,
+            "output_tokens": 80
+        })).unwrap();
+        assert_eq!((ant.input_tokens, ant.cached_input_tokens, ant.cache_creation_tokens, ant.output_tokens, ant.total_tokens), (1300, 900, 100, 80, 1380));
+
+        let gem = extract_gemini_usage(&json!({
+            "usageMetadata": {
+                "promptTokenCount": 500,
+                "candidatesTokenCount": 120,
+                "thoughtsTokenCount": 40,
+                "cachedContentTokenCount": 200,
+                "totalTokenCount": 660
+            }
+        })).unwrap();
+        assert_eq!((gem.input_tokens, gem.output_tokens, gem.reasoning_tokens, gem.cached_input_tokens, gem.total_tokens), (500, 120, 40, 200, 660));
     }
 
     #[test]

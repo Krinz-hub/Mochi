@@ -730,7 +730,7 @@ impl AgentHarness {
         let mut compacted_memory: Option<CompactedMemory> = resume
             .filter(|p| p.run_id == run_id)
             .and_then(|p| p.compacted.clone());
-        let precompact_slot: Arc<RwLock<Option<CompactedMemory>>> = Arc::new(RwLock::new(None));
+        let precompact_slot: Arc<RwLock<Option<(CompactedMemory, u64)>>> = Arc::new(RwLock::new(None));
         let mut precompact_launched = false;
         let mut recent_actions: Vec<String> = resume
             .map(|p| p.recent_actions.clone())
@@ -1150,6 +1150,7 @@ impl AgentHarness {
                     let snap_turns = total_history_turns;
                     let snap_actions = total_actions_count;
                     let snap_intent_gen = self.hub.intent_generation();
+                    let raw_digest_tokens = mochi_providers::estimate_tokens(&digest_prompt);
                     tokio::spawn(async move {
                         let t0 = Instant::now();
                         if let Ok(Some(summary)) = bg_providers
@@ -1164,13 +1165,18 @@ impl AgentHarness {
                         {
                             let clean = summary.trim();
                             if !clean.is_empty() && clean.len() <= 1400 {
-                                *slot.write() = Some(CompactedMemory {
-                                    summary: clean.to_string(),
-                                    covered_turns: snap_turns,
-                                    covered_actions: snap_actions,
-                                    elapsed_ms: t0.elapsed().as_millis() as u64,
-                                    watermark_intent_generation: snap_intent_gen,
-                                });
+                                let saved_tok = raw_digest_tokens
+                                    .saturating_sub(mochi_providers::estimate_tokens(clean));
+                                *slot.write() = Some((
+                                    CompactedMemory {
+                                        summary: clean.to_string(),
+                                        covered_turns: snap_turns,
+                                        covered_actions: snap_actions,
+                                        elapsed_ms: t0.elapsed().as_millis() as u64,
+                                        watermark_intent_generation: snap_intent_gen,
+                                    },
+                                    saved_tok,
+                                ));
                             }
                         }
                     });
@@ -1184,8 +1190,11 @@ impl AgentHarness {
                 needs_session = true;
                 provider_turns_in_session = 0;
                 precompact_launched = false;
-                if let Some(ready) = precompact_slot.write().take() {
+                if let Some((ready, saved_tok)) = precompact_slot.write().take() {
                     if ready.is_fresh_for_generation(self.hub.intent_generation()) {
+                        if saved_tok > 0 {
+                            providers.tokens.record_compaction_saved(saved_tok);
+                        }
                         let detail = format!(
                             "Swapped pre-compacted summary (0ms main-loop stall · background {}ms · covered {} turns, {} actions)",
                             ready.elapsed_ms, ready.covered_turns, ready.covered_actions
@@ -2620,8 +2629,11 @@ impl AgentHarness {
                 // Promote any completed background pre-compaction even if rollover was triggered
                 // by a task transition or cross-turn continuation!
                 if needs_session {
-                    if let Some(ready) = precompact_slot.write().take() {
+                    if let Some((ready, saved_tok)) = precompact_slot.write().take() {
                         if ready.is_fresh_for_generation(self.hub.intent_generation()) {
+                            if saved_tok > 0 {
+                                providers.tokens.record_compaction_saved(saved_tok);
+                            }
                             compacted_memory = Some(ready);
                         }
                     }
@@ -2864,22 +2876,28 @@ impl AgentHarness {
                                                 reply.raw_ril.clone(),
                                             ),
                                         );
+                                        let reflex_saved = mochi_providers::estimate_tokens(crate::prompt::core_system_prompt())
+                                            .saturating_add(mochi_providers::estimate_tokens(&turn_prompt))
+                                            .saturating_add(96);
                                         match reply.decision {
                                             mochi_providers::ReflexDecision::WaitSpeech => {
                                                 // Never terminate an active run on local `wait_speech!`;
                                                 // fall through cleanly so speech continues uninterrupted.
                                             }
                                             mochi_providers::ReflexDecision::Noop => {
+                                                providers.tokens.record_local_saved(reflex_saved);
                                                 final_success = true;
                                                 final_summary = "Ready".into();
                                                 break;
                                             }
                                             mochi_providers::ReflexDecision::Stop => {
+                                                providers.tokens.record_local_saved(reflex_saved);
                                                 self.hub.request_cancel();
                                                 final_summary = "Stopped".into();
                                                 break;
                                             }
                                             mochi_providers::ReflexDecision::Done(summary) => {
+                                                providers.tokens.record_local_saved(reflex_saved);
                                                 final_success = true;
                                                 final_summary = summary;
                                                 break;
@@ -2954,6 +2972,7 @@ impl AgentHarness {
                                                     }
                                                 }
                                                 if all_ok {
+                                                    providers.tokens.record_local_saved(reflex_saved);
                                                     final_success = true;
                                                     final_summary = done_summary.unwrap_or_else(|| {
                                                         if last_out.is_empty() { "Done".into() } else { last_out }
@@ -2979,6 +2998,7 @@ impl AgentHarness {
                                                         )
                                                         .await
                                                     {
+                                                        providers.tokens.record_local_saved(reflex_saved);
                                                         steps_taken += 1;
                                                         final_success = true;
                                                         final_summary = exec.summary;
@@ -2988,6 +3008,7 @@ impl AgentHarness {
                                                         break;
                                                     }
                                                 } else {
+                                                    providers.tokens.record_local_saved(reflex_saved);
                                                     final_summary = "Cancelled consequential action".into();
                                                     break;
                                                 }
@@ -3149,12 +3170,20 @@ impl AgentHarness {
                     snap.nodes.len(),input.text).as_bytes())
             });
             let requested = pending_images.len();
+            let mut omitted_img_tokens = 0u64;
             pending_images.retain(|img| {
                 let hash = fnv1a_64(img.base64_data.as_bytes());
-                if !next_images.should_send(&account_scope_key, context, hash) { return false; }
+                if !next_images.should_send(&account_scope_key, context, hash) {
+                    omitted_img_tokens = omitted_img_tokens
+                        .saturating_add(mochi_providers::estimate_image_tokens(&img.base64_data));
+                    return false;
+                }
                 self.traces.update_metrics(&run_id, |m| m.mark_image_requested(hash));
                 true
             });
+            if omitted_img_tokens > 0 {
+                providers.tokens.record_dedup_saved(omitted_img_tokens);
+            }
             if requested > pending_images.len() {
                 turn_prompt.push_str("\nAn identical frame was omitted. Reuse the previous image in this context.\n");
             }
@@ -3208,6 +3237,13 @@ impl AgentHarness {
             let stream_enabled = stream_enabled
                 && (!check_audience || mochi_voice::audience::direct_request(&input.text));
             let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<TurnDelta>();
+            let turn_token_guard = providers.tokens.begin_turn(
+                &cfg.provider,
+                &req.model,
+                &req,
+                req.new_session || cfg.provider.is_byok(),
+            );
+            let tokens_stream = providers.tokens.clone();
             let status_arc = Arc::clone(&self.live_status);
             let traces_stream = self.traces.clone();
             let run_id_stream = run_id.clone();
@@ -3269,6 +3305,7 @@ impl AgentHarness {
                         });
                     }
                     if let TurnDelta::Thought(ref th) = d {
+                        tokens_stream.record_thought_delta(th.chars().count());
                         let t_start = *thinking_start.get_or_insert_with(Instant::now);
                         thinking_chars = thinking_chars.saturating_add(th.len());
                         let t_ms = t_start.elapsed().as_millis() as u64;
@@ -3319,6 +3356,7 @@ impl AgentHarness {
                         }
                     }
                     if let TurnDelta::Text(t) = d {
+                        tokens_stream.record_text_delta(t.chars().count());
                         if !first_out && !t.trim().is_empty() {
                             first_out = true;
                             let ms = stream_started.elapsed().as_millis() as u64;
@@ -3844,6 +3882,13 @@ impl AgentHarness {
                     image_dedup = next_images;
                     view_baseline.commit_delivered(requested_view);
                     r.elapsed_ms = provider_started.elapsed().as_millis() as u64;
+                    turn_token_guard.finish(
+                        r.usage,
+                        r.elapsed_ms,
+                        &r.raw_text,
+                        &r.thoughts,
+                        r.saved_prompt_tokens,
+                    );
                     if turn_is_verify {
                         verify_total_ms += r.elapsed_ms;
                     }
@@ -6047,8 +6092,11 @@ impl AgentHarness {
 
         // Promote any background pre-compaction that completed before the run ended so the NEXT
         // utterance in this continuous session inherits it immediately!
-        if let Some(ready) = precompact_slot.write().take() {
+        if let Some((ready, saved_tok)) = precompact_slot.write().take() {
             if ready.is_fresh_for_generation(self.hub.intent_generation()) {
+                if saved_tok > 0 {
+                    providers.tokens.record_compaction_saved(saved_tok);
+                }
                 compacted_memory = Some(ready);
             }
         }

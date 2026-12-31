@@ -1,4 +1,5 @@
 use crate::discovery::{account_env, command_for_provider, resolve_executable, spawn_cli_command};
+use crate::tokens::{estimate_tokens, TurnUsage};
 use crate::types::{ChatImage, TurnDelta, TurnRequest, TurnResponse};
 use anyhow::{anyhow, Context, Result};
 use mochi_core::{ProviderKind, ReasoningEffort};
@@ -26,6 +27,7 @@ struct TurnDone {
     status: String,
     error: Option<String>,
     fallback_text: String,
+    usage: Option<TurnUsage>,
 }
 
 struct ActiveTurn {
@@ -33,6 +35,7 @@ struct ActiveTurn {
     turn_id: Option<String>,
     delta_tx: mpsc::UnboundedSender<TurnDelta>,
     fallback_text: String,
+    usage: Option<TurnUsage>,
     done_tx: Option<oneshot::Sender<TurnDone>>,
 }
 
@@ -296,6 +299,20 @@ impl WarmCodexClient {
                             }
                         }
                     }
+                    "thread/tokenUsage/updated" => {
+                        let tid = params
+                            .get("threadId")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        if let Some(usage) = parse_codex_token_usage(params) {
+                            let mut guard = active_bg.lock().await;
+                            if let Some(active) = guard.as_mut() {
+                                if active.thread_id == tid {
+                                    active.usage = Some(usage);
+                                }
+                            }
+                        }
+                    }
                     "turn/completed" => {
                         let tid = params
                             .get("threadId")
@@ -341,6 +358,7 @@ impl WarmCodexClient {
                                     status,
                                     error,
                                     fallback_text: active.fallback_text,
+                                    usage: active.usage,
                                 });
                             }
                             notify_bg.notify_waiters();
@@ -363,6 +381,7 @@ impl WarmCodexClient {
                         status: "failed".into(),
                         error: Some("Codex app-server exited before turn completed".into()),
                         fallback_text: active.fallback_text,
+                        usage: active.usage,
                     });
                 }
                 notify_bg.notify_waiters();
@@ -649,6 +668,7 @@ impl WarmCodexClient {
                     turn_id: None,
                     delta_tx: local_tx,
                     fallback_text: String::new(),
+                    usage: None,
                     done_tx: Some(done_tx),
                 });
             }
@@ -752,10 +772,17 @@ impl WarmCodexClient {
                 return Err(anyhow!("Codex turn failed: {emsg}"));
             }
 
+            let saved_prompt_tokens = if !need_new && !inline_sys_override && !req.system_prompt.is_empty() {
+                estimate_tokens(&req.system_prompt)
+            } else {
+                0
+            };
             return Ok(TurnResponse {
                 raw_text: text,
                 thoughts,
                 elapsed_ms: started.elapsed().as_millis() as u64,
+                usage: done.usage,
+                saved_prompt_tokens,
             });
         }
     }
@@ -856,6 +883,54 @@ fn build_server_request_reply(req_id: &Value, method: &str) -> Value {
     }
 }
 
+fn parse_codex_token_usage(params: &Value) -> Option<TurnUsage> {
+    let tu = params.get("tokenUsage").or_else(|| params.get("token_usage"))?;
+    let last = tu.get("last").or_else(|| tu.get("total"))?;
+    let input = last
+        .get("inputTokens")
+        .or_else(|| last.get("input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = last
+        .get("cachedInputTokens")
+        .or_else(|| last.get("cached_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = last
+        .get("outputTokens")
+        .or_else(|| last.get("output_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning = last
+        .get("reasoningOutputTokens")
+        .or_else(|| last.get("reasoning_output_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total = last
+        .get("totalTokens")
+        .or_else(|| last.get("total_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let context_window = tu
+        .get("modelContextWindow")
+        .or_else(|| tu.get("model_context_window"))
+        .and_then(Value::as_u64)
+        .filter(|&w| w > 0);
+    (input > 0 || output > 0 || total > 0).then(|| {
+        TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+            cache_creation_tokens: 0,
+            reasoning_tokens: reasoning,
+            total_tokens: total,
+            context_window,
+            exact: true,
+        }
+        .normalized()
+    })
+}
+
 fn is_retryable_thread_error(msg: &str) -> bool {
     let low = msg.to_ascii_lowercase();
     low.contains("in progress")
@@ -912,6 +987,24 @@ mod tests {
         let reply = build_server_request_reply(&json!(7), "item/commandExecution/requestApproval");
         assert_eq!(reply["id"], 7);
         assert_eq!(reply["result"]["decision"], "decline");
+    }
+
+    #[test]
+    fn parses_codex_token_usage_notification() {
+        let u = parse_codex_token_usage(&json!({
+            "threadId": "t1",
+            "tokenUsage": {
+                "last": {
+                    "inputTokens": 2400,
+                    "cachedInputTokens": 1600,
+                    "outputTokens": 150,
+                    "reasoningOutputTokens": 40,
+                    "totalTokens": 2590
+                },
+                "modelContextWindow": 400000
+            }
+        })).unwrap();
+        assert_eq!((u.input_tokens, u.cached_input_tokens, u.output_tokens, u.reasoning_tokens, u.total_tokens, u.context_window, u.exact), (2400, 1600, 150, 40, 2590, Some(400_000), true));
     }
 }
 

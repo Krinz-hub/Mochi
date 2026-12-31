@@ -124,6 +124,7 @@ pub struct VoiceEngine {
     confirm_transcript: Arc<RwLock<String>>,
     corrector: ContextSpeechCorrector,
     speech_guard: SpeechFeedbackGuard,
+    stopped: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
 }
 
 impl VoiceEngine {
@@ -138,6 +139,7 @@ impl VoiceEngine {
         let confirm_transcript = Arc::new(RwLock::new(String::new()));
         let corrector = ContextSpeechCorrector::new();
         let speech_guard = SpeechFeedbackGuard::new(cfg.feedback_mode);
+        let stopped = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
 
         let ui_bg = Arc::clone(&ui_state);
         let flag_bg = Arc::clone(&listening_flag);
@@ -145,6 +147,7 @@ impl VoiceEngine {
         let confirm_text_bg = Arc::clone(&confirm_transcript);
         let corr_bg = corrector.clone();
         let guard_bg = speech_guard.clone();
+        let stopped_bg = Arc::clone(&stopped);
         std::thread::Builder::new()
             .name("mochi-voice-worker".into())
             .spawn(move || {
@@ -159,6 +162,11 @@ impl VoiceEngine {
                     corr_bg,
                     guard_bg,
                 );
+                let (lock, cv) = &*stopped_bg;
+                if let Ok(mut done) = lock.lock() {
+                    *done = true;
+                    cv.notify_all();
+                }
             })
             .ok();
 
@@ -170,6 +178,7 @@ impl VoiceEngine {
             confirm_transcript,
             corrector,
             speech_guard,
+            stopped,
         }
     }
 
@@ -245,6 +254,11 @@ impl VoiceEngine {
         self.speech_guard.cancel_on_barge_in();
         self.listening_flag.store(false, Ordering::SeqCst);
         let _ = self.tx.send(VoiceCmd::Shutdown);
+        // Wait briefly so the worker drops its mic stream before the process exits.
+        let (lock, cv) = &*self.stopped;
+        if let Ok(done) = lock.lock() {
+            let _ = cv.wait_timeout_while(done, Duration::from_secs(1), |&mut d| !d);
+        }
     }
 }
 
@@ -518,9 +532,21 @@ fn run_with_config(
                         st.waveform = [0.0; 16];
                         st.last_error = Some(format!("Mic error: {e:#}"));
                     }
-                    // If user did not mute, retry cleanly after a short backoff (e.g. USB mic reconnect)
+                    // If user did not mute, retry cleanly after a short backoff without blocking quit/mute.
                     if monitoring || listening_flag.load(Ordering::SeqCst) {
-                        std::thread::sleep(Duration::from_secs(2));
+                        match cmd_rx.recv_timeout(Duration::from_secs(2)) {
+                            Ok(VoiceCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            Ok(VoiceCmd::Reload(cfg)) => return Some(cfg),
+                            Ok(VoiceCmd::StopListening | VoiceCmd::FinishListening) => {
+                                listening_flag.store(false, Ordering::SeqCst);
+                                #[cfg(target_os = "linux")]
+                                { *user_activated = false; }
+                            }
+                            Ok(VoiceCmd::SetDevice(dev)) => {
+                                selected_device = dev;
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }

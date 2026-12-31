@@ -14,6 +14,7 @@ pub mod onejev;
 pub mod readiness;
 pub mod ril;
 pub mod stream_parser;
+pub mod tokens;
 pub mod types;
 
 pub use cli_runners::test_byok_connection;
@@ -37,6 +38,11 @@ pub use stream_parser::{
     is_allowed_tool, is_consequential_label, is_consequential_step, is_message_field,
     is_navigation_tool, is_reversible_early_stream_tool,
     validate_tool_schema, StreamParseEvent, StreamedAction, StreamingActionParser,
+};
+pub use tokens::{
+    estimate_context_window, estimate_image_tokens, estimate_images_tokens,
+    estimate_request_input_tokens, estimate_tokens, format_tokens, ModelTokenTotals, TokenSnapshot,
+    TokenTracker, TurnTokenGuard, TurnUsage,
 };
 pub use types::{
     ChatImage, ModelInfo, ProviderCapabilities, ProviderStatus, TurnDelta, TurnRequest, TurnResponse,

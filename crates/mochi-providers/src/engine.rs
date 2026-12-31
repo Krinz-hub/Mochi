@@ -30,6 +30,7 @@ pub struct ProviderEngine {
     readiness: ReadinessCache,
     conn_generations: Arc<parking_lot::Mutex<HashMap<(ProviderKind, Option<uuid::Uuid>), u64>>>,
     network: NetworkMonitor,
+    pub tokens: crate::tokens::TokenTracker,
     /// Active first-time CLI cold-start entries keyed by unique guard ID so concurrent / out-of-order
     /// warm-ups or provider switches can NEVER leave a stale `"Starting …"` banner stuck!
     active_startups: Arc<parking_lot::Mutex<Vec<(u64, ProviderKind, String)>>>,
@@ -52,6 +53,7 @@ impl Default for ProviderEngine {
             readiness: ReadinessCache::new(),
             conn_generations: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             network: NetworkMonitor::new(),
+            tokens: crate::tokens::TokenTracker::new(),
             active_startups: Arc::new(parking_lot::Mutex::new(Vec::new())),
             next_startup_id: Arc::new(AtomicU64::new(1)),
             startup_notify: Arc::new(parking_lot::RwLock::new(None)),
@@ -94,6 +96,7 @@ impl ProviderEngine {
             readiness: self.readiness.clone(),
             conn_generations: self.conn_generations.clone(),
             network: self.network.clone(),
+            tokens: self.tokens.clone(),
             active_startups: self.active_startups.clone(),
             next_startup_id: self.next_startup_id.clone(),
             startup_notify: self.startup_notify.clone(),
@@ -376,6 +379,16 @@ impl ProviderEngine {
         system_prompt: &str,
     ) -> Result<()> {
         let cold = !self.is_cli_warm(&kind).await;
+        // Skip cold background warm-up when Antigravity isn't signed in so we don't launch
+        // `agy acp` `authenticate` and time out its browser onboarding server mid-login.
+        if cold && matches!(kind, ProviderKind::Antigravity) {
+            let Some(exe) = crate::discovery::resolve_executable(crate::discovery::command_for_provider(&kind)) else {
+                return Ok(());
+            };
+            if crate::discovery::signed_in(&kind, &exe, self.account).await != Some(true) {
+                return Ok(());
+            }
+        }
         let _boot = if cold {
             Self::cli_startup_label(&kind).map(|lbl| self.begin_startup_status(kind.clone(), lbl))
         } else {

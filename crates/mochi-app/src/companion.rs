@@ -15,7 +15,8 @@ use mochi_core::{
     SteerEvent, SteeringHub, TraceEventKind,
 };
 use mochi_providers::{
-    discovery::fallback_models, probe_all_providers, test_byok_connection, ModelInfo, ProviderStatus,
+    discovery::fallback_models, format_tokens, probe_all_providers, test_byok_connection,
+    ModelInfo, ProviderStatus, TokenSnapshot,
 };
 use mochi_voice::{
     list_input_devices, IncrementalWordSteerer, SteerDecision, VoiceEngine, VoiceUiState,
@@ -287,6 +288,7 @@ pub struct CompanionState {
     // Cached snapshots updated from background events / sync tick
     cfg_snapshot: AppConfig,
     live_status: LiveStatus,
+    token_snapshot: TokenSnapshot,
     voice_ui: VoiceUiState,
     input_devices: Vec<String>,
     runs: Vec<RunTrace>,
@@ -367,6 +369,7 @@ impl CompanionState {
             selected_run_id: None,
             toast: None,
             live_status: deps.harness.status(),
+            token_snapshot: deps.harness.providers.tokens.snapshot(),
             voice_ui: deps.companion_voice(),
             input_devices: list_input_devices(),
             runs: deps.harness.traces.runs(),
@@ -529,6 +532,54 @@ impl CompanionState {
                 output_updated_at: None,
                 ..LiveStatus::default()
             },
+            token_snapshot: {
+                let mut by_model = std::collections::BTreeMap::new();
+                by_model.insert(
+                    "gemini-helium".into(),
+                    mochi_providers::ModelTokenTotals {
+                        provider: "Antigravity".into(),
+                        model: "gemini-helium".into(),
+                        turns: 4,
+                        input_tokens: 18_420,
+                        output_tokens: 1_260,
+                        reasoning_tokens: 480,
+                        cached_input_tokens: 9_600,
+                        total_tokens: 20_160,
+                        exact_turns: 4,
+                        last_context_tokens: 6_840,
+                        last_context_window: Some(1_000_000),
+                    },
+                );
+                TokenSnapshot {
+                    in_flight: false,
+                    active_provider: "Antigravity".into(),
+                    active_model: "gemini-helium".into(),
+                    rate_tps: 64.2,
+                    avg_rate_tps: 58.6,
+                    current_used_tokens: 6_840,
+                    context_window: 1_000_000,
+                    context_window_exact: true,
+                    remaining_tokens: 993_160,
+                    last_turn_input: 6_420,
+                    last_turn_output: 420,
+                    last_turn_reasoning: 140,
+                    last_turn_cached: 3_900,
+                    last_turn_exact: true,
+                    last_turn_ms: 810,
+                    session_turns: 4,
+                    session_input_tokens: 18_420,
+                    session_output_tokens: 1_260,
+                    session_reasoning_tokens: 480,
+                    session_total_tokens: 20_160,
+                    exact_turns: 4,
+                    saved_cache_tokens: 9_600,
+                    saved_dedup_tokens: 1_530,
+                    saved_local_tokens: 2_840,
+                    saved_compaction_tokens: 1_120,
+                    local_turns_saved: 2,
+                    by_model,
+                }
+            },
             voice_ui: VoiceUiState {
                 ready: true,
                 listening: false,
@@ -672,6 +723,7 @@ impl CompanionState {
         let Some(ref deps) = self.deps else { return };
         let prior = self.runs.last().map(|r| r.run_id.clone());
         self.live_status = deps.harness.status();
+        self.token_snapshot = deps.harness.providers.tokens.snapshot();
         self.voice_ui = deps.companion_voice();
         self.runs = deps.harness.traces.runs();
         self.active_lens_label = deps.harness.lens.current().map(|sel| {
@@ -690,6 +742,16 @@ impl CompanionState {
                 self.selected_run_id = Some(last.run_id.clone());
             }
         }
+    }
+
+    fn reset_token_usage(&mut self) {
+        if let Some(deps) = &self.deps {
+            deps.harness.providers.tokens.reset();
+            self.token_snapshot = deps.harness.providers.tokens.snapshot();
+        } else {
+            self.token_snapshot = TokenSnapshot::default();
+        }
+        self.toast = Some("Token usage counters cleared".into());
     }
 
     fn copy_text(&mut self, payload: &str, label: &str) {
@@ -1145,10 +1207,14 @@ impl CompanionState {
         self.providers.iter().any(|p| p.kind == self.cfg_snapshot.provider && p.outdated.is_some())
     }
 
-    /// Does nothing while the selected CLI is known to be too old to start.
+    /// Does nothing while the selected CLI is known to be too old or signed out.
     fn prewarm_selected_provider(&self) {
         let Some(ref deps) = self.deps else { return };
-        if self.selected_outdated() { return; }
+        if self.selected_outdated()
+            || self.providers.iter().any(|p| p.kind == self.cfg_snapshot.provider && p.signed_in == Some(false))
+        {
+            return;
+        }
         let providers = deps
             .harness
             .providers
@@ -1921,8 +1987,10 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                     let needs_pulse = running || listening || was_active;
                     if needs_pulse || open_req || voice_changed {
                         let pulse_deps_status = pulse_deps.harness.status();
+                        let pulse_tokens = pulse_deps.harness.providers.tokens.snapshot();
                         pulse_handle.update(move |s, _| {
                             s.live_status = pulse_deps_status;
+                            s.token_snapshot = pulse_tokens;
                             // A queued frame must not relight the mic after Stop.
                             if let Some(deps) = &s.deps {
                                 s.voice_ui = capture_state(pulse_voice, deps.voice.is_listening());
@@ -2039,6 +2107,13 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
             state.cfg_snapshot.model = "gpt-6-luna".into();
             state.model_edit = TextEdit::new("gpt-6-luna");
             state.cfg_snapshot.set_ultra_fast_mode(true);
+        }
+        "models-live" => {
+            state.tab = ActiveTab::Models;
+            state.settings_page = 0;
+            state.live_status.running = true;
+            state.token_snapshot.in_flight = true;
+            state.token_snapshot.rate_tps = 78.4;
         }
         "listening" => {
             state.runs.clear();
@@ -2753,5 +2828,22 @@ mod tests {
         rt.click("intro-back");
         rt.frame(0.1);
         assert_eq!(rt.state.setup_page, Some(2));
+    }
+
+    #[test]
+    fn model_section_displays_live_token_usage_and_resets_counters() {
+        let mut state = CompanionState::preview_demo();
+        state.tab = ActiveTab::Models;
+        state.settings_page = 0;
+        let mut rt = preview_runtime(state, (1140., 720.), 1.);
+        rt.frame(0.);
+        for key in ["token-usage-card", "tok-rate", "tok-used", "tok-remaining", "tok-saved", "btn-reset-tokens"] {
+            assert!(rt.find(key).is_some(), "missing {key}");
+        }
+        assert!(rt.state.token_snapshot.total_saved_tokens() > 0);
+        rt.click("btn-reset-tokens");
+        rt.frame(0.1);
+        assert_eq!(rt.state.token_snapshot.session_turns, 0);
+        assert_eq!(rt.state.token_snapshot.total_saved_tokens(), 0);
     }
 }
