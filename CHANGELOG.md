@@ -1,3 +1,9 @@
+# Mochi 5.1.1
+
+- Add live token usage visibility inside the Model section: live token rate (`tok/s`), tokens in use, remaining context window, per-model/session totals, and tokens saved (prompt cache hits, warm/dedup skipping, local reflex offload, and context compaction).
+- Skip cold background `agy acp` warm-up when Antigravity is not signed in so first launch doesn't open a browser sign-in flow that times out with `Failed to fetch`.
+- Wait briefly for the voice worker thread to exit and release the microphone on Quit, and stop sleeping through mute/quit during mic-error retry backoff.
+
 # Mochi 5.1.0
 
 Opentalk is now Mochi. The new home screen puts voice and text commands together, with a compact layout for smaller windows.
