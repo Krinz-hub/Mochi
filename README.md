@@ -4,58 +4,130 @@
 
 # Mochi
 
+<p align="center">
+  <a href="https://github.com/Krinz-hub/Mochi/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/Krinz-hub/Mochi/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="CI on main"></a>
+  <a href="https://github.com/Krinz-hub/Mochi/releases/latest"><img src="https://img.shields.io/github/v/release/Krinz-hub/Mochi?label=release" alt="Latest release"></a>
+  <a href="https://github.com/Krinz-hub/Mochi/releases"><img src="https://img.shields.io/github/downloads/Krinz-hub/Mochi/total?label=downloads" alt="Downloads of all releases"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Krinz-hub/Mochi" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple" alt="macOS 14 or later on Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows-x64-0078D4" alt="Windows x64">
+  <img src="https://img.shields.io/badge/Linux-x86__64%20%2F%20ARM64-555555" alt="Linux x86-64 and ARM64">
+</p>
+
 **Talk or type to get things done on your computer.**
 
-Mochi is an open-source desktop assistant for macOS, Windows and Linux, built in Rust. Ask a question, open an app or give Mochi a multi-step task from the floating command bar. Use your preferred AI model and optionally transcribe speech on your device.
-
-*Formerly Opentalk · MIT License · Not affiliated with OpenAI*
-
-[Downloads](#downloads) · [Screenshots](#screenshots) · [First Run](#first-run) · [Privacy](#appearance-voice-and-privacy) · [Status & Limits](#status-and-limitations) · [Architecture](#architecture) · [Release Notes](CHANGELOG.md) · [Model Guide](MODELS.md) · [Linux Setup](docs/linux.md)
+[Quickstart](#quickstart) · [Downloads](#downloads) · [How It Works](#how-it-works) · [Latest Improvements](#latest-improvements) · [Advanced Features](#advanced-features) · [Screenshots](#screenshots) · [MCP](#use-it-from-other-agents-mcp) · [Privacy & Safety](#appearance-voice-and-privacy) · [Status & Limits](#status-and-limitations) · [Changelog](CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <img src="assets/screenshots/home.png" width="760" alt="Mochi home screen in the Azuki · Rose palette (sample preview data)" />
 </p>
-<p align="center"><sub>Mochi home screen in the default <strong>Azuki · Rose</strong> palette (rendered from sample preview data via <code>mochi snap</code>).</sub></p>
+<p align="center"><sub>Mochi home screen in the default <strong>Azuki · Rose</strong> palette (sample preview data via <code>mochi snap</code>). <em>Formerly Opentalk · MIT License · Not affiliated with OpenAI.</em></sub></p>
 
-| Washi · White | Aizome · Indigo |
-| :---: | :---: |
-| ![Mochi home screen in Washi · White palette](assets/screenshots/home-white.png) | ![Mochi home screen in Aizome · Indigo palette](assets/screenshots/home-dark.png) |
+Mochi is an open-source desktop assistant for macOS, Windows, and Linux, built in Rust. Ask a question, open an app, or hand off a multi-step task from the floating command bar. Bring your own AI account or API key, and optionally transcribe speech on-device.
+
+> **Official links:** Code and downloads live only at [github.com/Krinz-hub/Mochi](https://github.com/Krinz-hub/Mochi) and its [Releases page](https://github.com/Krinz-hub/Mochi/releases). Verify downloaded installers against the release's `SHA256SUMS` file below.
+
+---
+
+## Quickstart
+
+1. **Install.** Download the [Windows installer](#downloads) or [build from source](#build-and-run-from-source) on macOS, Windows, or Linux.
+2. **Set it up.** Follow onboarding to grant OS permissions (on macOS: Screen Recording, Accessibility, and optionally Microphone), optionally download a local speech pack, and connect a signed-in AI CLI or API key.
+3. **Use it.** Click the floating notch or press the microphone hotkey (default preview: `Alt + Shift + Space`) and speak or type. Say **“Hey Mochi”** when wake mode is enabled. Click **Stop** on the notch or companion at any time (on Wayland, bind `mochi control stop`).
 
 ---
 
 ## Downloads
 
-[Mochi 5.1.2](https://github.com/Krinz-hub/Mochi/releases/tag/v5.1.2) separates chat from desktop actions, tracks progress on longer tasks and filters interruptions during voice commands. See the [changelog](CHANGELOG.md) and [performance measurements](docs/before-after-improvements.md).
+[Mochi 5.1.2](https://github.com/Krinz-hub/Mochi/releases/tag/v5.1.2) separates chat from desktop actions, checkpoints long runs, filters voice interruptions, skips redundant browser CV polling, and sends lossless DOM deltas on warm persistent sessions. See the [changelog](CHANGELOG.md) and [before/after benchmarks](docs/before-after-improvements.md).
+
+<p>
+  <a href="https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/Mochi-Setup.exe"><img src="https://img.shields.io/badge/Download-Mochi%20for%20Windows-0078D4?style=for-the-badge&logo=windows" alt="Download Mochi for Windows"></a>
+</p>
 
 | Platform | 5.1.2 downloads | Availability |
 | --- | --- | --- |
-| Windows | [Mochi-Setup.exe](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/Mochi-Setup.exe) · [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/SHA256SUMS-Windows.txt) | Installs per user. See the [Devanagari font limitation](#known-limitations-and-release-gaps). |
-| macOS 14+ on Apple Silicon | [Build from source](#build-and-run-from-source) | A signed installer is pending Developer ID configuration. |
-| Linux x86-64 and ARM64 | [GitHub Actions artifacts](https://github.com/Krinz-hub/Mochi/actions/runs/52995374959) · [Build from source](#build-and-run-from-source) | Both architectures passed build checks. Artifact downloads require GitHub sign-in and expire. |
+| Windows | [Mochi-Setup.exe](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/Mochi-Setup.exe) · [SHA256SUMS-Windows.txt](https://github.com/Krinz-hub/Mochi/releases/download/v5.1.2/SHA256SUMS-Windows.txt) | Per-user installer. See the [Devanagari font note](#known-limitations-and-release-gaps). |
+| macOS 14+ (Apple Silicon) | [Build from source](#build-and-run-from-source) | Signed installer pending Developer ID configuration. |
+| Linux (x86-64 / ARM64) | [GitHub Actions artifacts](https://github.com/Krinz-hub/Mochi/actions/runs/52995374959) · [Build from source](#build-and-run-from-source) | Build checks passed. Artifacts require GitHub sign-in and expire. |
+
+### Check a download
+
+Download `SHA256SUMS-Windows.txt` from the same release, then verify the hash in PowerShell:
+
+```powershell
+(Get-FileHash Mochi-Setup.exe -Algorithm SHA256).Hash
+Select-String -Path SHA256SUMS-Windows.txt -Pattern Mochi-Setup.exe -SimpleMatch
+```
+
+If the hashes do not match, delete the file. (Detached Ed25519 signature status is noted under [Known Limitations](#known-limitations-and-release-gaps).)
 
 ---
 
-## What Mochi Includes
+## How It Works
 
-- **Voice or keyboard control** — A floating command bar, compact task timeline, and floating Dynamic Notch (Compact or Detailed view, optional bottom placement) built with the Rune GPU UI framework and Plus Jakarta Sans.
-- **Bring your own AI account or key** — Supports CLI subscriptions (**OpenCode**, **ChatGPT / Codex**, **Antigravity**, **Claude Code**, **Cursor**, **Grok**, **Kiro**, **Pi**) and direct API keys (**OpenAI**, **Anthropic**, **Gemini**, and **Freebuff / Codebuff SDK**). See [MODELS.md](MODELS.md) for historical latency notes.
-- **Optional local speech recognition** — Transcribe commands on-device after downloading a speech pack (`Cohere Transcribe 2 Nano` recommended, plus `GigaAM v4`, `Qwen3-ASR`, `Whisper Small (Urdu)`, `Parakeet Ultra`, and retired legacy `Moonshine Medium`). Enable wake mode for **“Hey Mochi”** (legacy **“Hey Opentalk”** also works).
-- **11 palettes & 5 AI cursor styles** — Fresh profiles default to **Azuki · Rose** and the **Mochi** cat cursor (its left ear marks the click point and its eyes blink on press) without modifying your OS system pointer.
-- **Native UI inspection with visual fallback** — Uses macOS Accessibility / Screen Recording, Windows UI Automation, and Linux AT-SPI alongside Wayland/X11 integrations ([docs/linux.md](docs/linux.md)).
-- **Optional adaptive response guidance** — Controlled under **Settings → Appearance & controls → Self-improvement → Learn & adapt automatically** (see [Privacy](#appearance-voice-and-privacy)).
+```mermaid
+flowchart LR
+    In["Voice (optional local STT)<br/>or Typed Text"] --> H["Agent Harness"]
+    H -->|"standalone question"| Chat["AI Model → Reply<br/>(no screen scan, no tools)"]
+    H -->|"local shortcut /<br/>opt-in Reflex"| G["Execution Gate, Consent<br/>& Target Verification"]
+    H -->|"desktop task"| S["UIA / AX / AT-SPI<br/>(+ CV / screenshot if needed)"]
+    S -->|"full DOM or<br/>harness DOM delta"| P["AI Model<br/>(CLI or API key)"]
+    P -->|"actions (streamed<br/>when enabled)"| G
+    G --> E["Executor & AI Cursor"]
+    E --> OS["Your Desktop"]
+    OS -->|"fresh state"| S
+    Confirm["You: Approve / Deny"] -.-> G
+    Stop["You: Stop"] -.->|"cancels scan, model & input"| H
+```
+
+- **Standalone questions** (`chat_only`) skip the initial screen scan and block any tool calls so chat replies stay pure text.
+- **Instant local commands** (`stop`, status, local shortcuts in `controller.rs`) and optional **Local Reflex** (`Dive-Reflex-0.6B` when installed) bypass the cloud model.
+- **Desktop tasks** inspect native accessibility trees first, compute lossless DOM deltas inside `harness.rs` on warm persistent sessions, and fall back to CV/screenshots only where needed (raw `(x, y)` clicks, canvases, sparse/GPU windows, navigation).
+- **Stop** aborts UIA scans, in-flight provider calls, and active executor actions via `SteeringHub`, releasing held inputs. **Confirmations** gate risky actions right before execution.
+
+---
+
+## Latest Improvements
+
+Real changes shipped in `5.1.1`, `5.1.2`, and current `main` (measurements from Apple M2 MacBook Air in [docs/before-after-improvements.md](docs/before-after-improvements.md)):
+
+- **Faster post-click browser clicks (`5.1.2`):** Targeted `click` / `select` / `toggle` on accessible browser controls (`btn`, `link`, `tab`, `menu`, `chk`, `rad`, `item`, `>= 12` interactive nodes) skips redundant CV capture/polling (`224.8 ms` → `24.0 ms` settle warm std; **`~200.8 ms/click` saved**, `~192.1 ms/click` realtime).
+- **Lossless DOM deltas (`5.1.2`):** Warm persistent sessions (`Antigravity` / `Codex`) send only added/changed/removed nodes instead of resending 90 nodes (`11,153` → `2,391 tok`, **`78.6%` saved** over a 5-turn Chrome workflow), falling back to the full DOM on window/tab/ID shifts or `>= 45%` diff.
+- **Chat vs. desktop task separation (`5.1.2`):** Standalone questions skip the initial screen scan, shorten direct API prompts, and reject speculative desktop actions.
+- **Multi-step reliability & checkpoints (`5.1.2`):** Tracks recent attempts during long runs, recognizes numbered lists/repeated commands, and rejects premature “what next?” `done` replies on unfinished multi-step tasks (capped at 2 retries).
+- **Stronger voice noise & interruption filtering (`5.1.2`):** Added a `~140 Hz` high-pass energy gate, stricter SNR/onset thresholds (`ONSET_FRAMES = 3`), removed the 2-word background bypass, and required final speech for unaddressed interruptions and spoken confirmations (emergency stop stays immediate).
+- **Live token usage & calmer UI (`5.1.1` → `5.1.2`):** Exact usage parsing across OpenAI, Anthropic, Gemini, Claude stream-json, Codex app-server, and ACP inside **Settings → Model**, simplified into a minimal hairline row (`Rate / Used / Remaining / Saved`, `-79` net lines).
+- **Auth & voice shutdown fixes (`5.1.1`):** Skips cold `agy acp` background warm-up when signed out, waits up to `1 s` for the mic thread to drop the stream on quit, and uses non-blocking retry backoff (`recv_timeout(2s)`).
+- **Devanagari font fallback (`main`, after `v5.1.2`):** Bundles Noto Sans Devanagari Regular/SemiBold (`assets/fonts/`) for overlays when system fonts lack Hindi, Marathi, or Nepali glyphs.
+
+---
+
+## Advanced Features
+
+- **Bring your own AI account or key:** 8 CLI subscriptions (**OpenCode**, **ChatGPT / Codex**, **Antigravity**, **Claude Code**, **Cursor**, **Grok**, **Kiro**, **Pi**) and 4 API/SDK providers (**OpenAI**, **Anthropic**, **Gemini**, **Freebuff / Codebuff SDK**). Historical latency notes: [MODELS.md](MODELS.md).
+- **Optional on-device speech recognition:** Downloaded local packs (`Cohere Transcribe 2 Nano` recommended, `GigaAM v4`, `Qwen3-ASR`, `Whisper Small (Urdu)`, `Parakeet Ultra`, legacy `Moonshine Medium`) with **“Hey Mochi”** (and legacy **“Hey Opentalk”**) wake mode.
+- **Local fast-path & opt-in CPU reflex:** Deterministic local controller for common commands plus optional `Dive-Reflex-0.6B` support (not bundled; install separately to enable).
+- **Safety & target verification:** Live re-checks detect stale or morphed targets (`ProtectedField` / `StaleTarget`), risky actions ask for confirmation before running, and password managers are excluded from reads/captures by default.
+- **Cross-platform accessibility & visual fallback:** macOS Accessibility / Screen Recording, Windows UI Automation, and Linux AT-SPI with Wayland/X11 helpers and Hyprland shortcuts ([docs/linux.md](docs/linux.md), [docs/hyprland-shortcuts.md](docs/hyprland-shortcuts.md)).
+- **Floating Dynamic Notch, themes & custom AI cursors:** Compact/Detailed notch (optional bottom placement), 11 color palettes (default **Azuki · Rose**), and 5 cursor styles (default **Mochi** cat cursor; OS pointer stays untouched), built in Rune with Plus Jakarta Sans.
+- **Visual selection & external agent control:** Active lens selection prompts (`lens_flow.rs`) and built-in MCP server (`mochi mcp` + `mochi connect`).
+- **Live observability & optional adaptation:** `mochi run --trace-out`, `mochi uia-dump`, `mochi arena`, `mochi test-mic`, `mochi test-stt`, `mochi net-check`, `mochi snap`, and toggleable adaptive response guidance (`Settings → Appearance & controls → Self-improvement`).
 
 ---
 
 ## Screenshots
 
-### Floating Notch & Appearance Controls
+| Washi · White | Aizome · Indigo |
+| :---: | :---: |
+| ![Mochi home screen in Washi · White palette](assets/screenshots/home-white.png) | ![Mochi home screen in Aizome · Indigo palette](assets/screenshots/home-dark.png) |
 
 <p align="center">
   <img src="assets/screenshots/notch.png" width="560" alt="Mochi floating notch in Detailed view (sample preview data)" />
 </p>
-<p align="center"><sub>Floating notch in Detailed view (sample preview data via <code>mochi snap</code>). Click the notch to switch between Compact and Detailed modes.</sub></p>
+<p align="center"><sub>Floating notch in Detailed view (sample preview data via <code>mochi snap</code>). Click the notch to toggle Compact / Detailed mode.</sub></p>
 
 <p align="center">
   <img src="assets/screenshots/controls.png" width="760" alt="Appearance & controls settings showing 5 cursor styles and 11 color palettes" />
@@ -73,57 +145,45 @@ Mochi is an open-source desktop assistant for macOS, Windows and Linux, built in
 </details>
 
 <details>
-<summary><strong>Brand assets & development design reference</strong></summary>
+<summary><strong>Brand assets & design reference</strong></summary>
 
 | Rest | Listening | Mark | Mono |
 | :---: | :---: | :---: | :---: |
 | <img src="assets/brand/mochi-rest.png" width="84" alt="Mochi resting mascot" /> | <img src="assets/brand/mochi-listen.png" width="84" alt="Mochi listening mascot" /> | <img src="assets/brand/mochi-mark.png" width="60" alt="Mochi logo mark" /> | <img src="assets/brand/mochi-mono.png" width="60" alt="Mochi monochrome mark" /> |
 
-Vector SVGs, PNGs, and favicons live in [`assets/brand/`](assets/brand). Export Mochi cursor previews across every palette (including the pressed/blinking state) with:
+Vector SVGs, PNGs, and favicons live in [`assets/brand/`](assets/brand). Export cursor previews across every palette with:
 
 ```sh
 cargo run --locked -p mochi-cursor --example mochi -- ./samples
 ```
 
-[`assets/screenshots/showcase.png`](assets/screenshots/showcase.png) is a **development-only visual reference** for the design system and components (not a live runtime screen).
+[`assets/screenshots/showcase.png`](assets/screenshots/showcase.png) is a **development-only visual reference** for the design system (not a live runtime screen).
 
 </details>
 
 ---
 
-## First Run
+## Build and Run from Source
 
 ### Requirements
 
-- **Rust toolchain** pinned in [`rust-toolchain.toml`](rust-toolchain.toml) (`1.99.1`), plus network access on the first Cargo build to download crates (including the pinned [Rune](https://github.com/anomalyco/rune) UI framework).
-- **An AI provider** — either a signed-in CLI (`agy`, `codex`, `claude`, `cursor-agent`, `opencode`, `grok`, `kiro-cli`, or `pi`) or an API key for OpenAI, Anthropic, Gemini, or Freebuff / Codebuff SDK.
-- **OS prerequisites:**
-  - **macOS:** Apple Silicon / macOS 14.0+ (`LSMinimumSystemVersion` in [`scripts/Info.plist`](scripts/Info.plist)) and Xcode Command Line Tools.
-  - **Windows:** Rust MSVC toolchain (`scripts/package.ps1` builds `Mochi-Setup.exe` with `+crt-static`).
-  - **Linux:** GTK 3, AT-SPI 2, ALSA, X11/Wayland packages, and system PyGObject modules — see [docs/linux.md](docs/linux.md) for Debian/Ubuntu, Fedora, and Arch commands.
-- **Voice input (optional):** A microphone and a downloaded local speech pack. Built-in Linux speech downloads target glibc `x86_64` and `aarch64`.
+- **Rust** pinned in [`rust-toolchain.toml`](rust-toolchain.toml) (`1.99.1`), plus network access on first build (pulls the pinned [Rune](https://github.com/anomalyco/rune) UI framework).
+- **AI provider:** A signed-in CLI (`agy`, `codex`, `claude`, `cursor-agent`, `opencode`, `grok`, `kiro-cli`, or `pi`) or an API key (OpenAI, Anthropic, Gemini, or Freebuff / Codebuff SDK).
+- **macOS:** Apple Silicon, macOS 14.0+ ([`scripts/Info.plist`](scripts/Info.plist)), Xcode Command Line Tools.
+- **Windows:** Rust MSVC toolchain (`scripts/package.ps1` builds `Mochi-Setup.exe` with `+crt-static`).
+- **Linux:** GTK 3, AT-SPI 2, ALSA, X11/Wayland packages, and PyGObject — see [docs/linux.md](docs/linux.md) (Hyprland shortcuts: [docs/hyprland-shortcuts.md](docs/hyprland-shortcuts.md)).
+- **Voice (optional):** Microphone + downloaded speech pack (Linux downloads target glibc `x86_64` and `aarch64`).
 
-### Build and Run from Source
+### Run
 
 ```sh
 cargo build --locked -p mochi-app
 target/debug/mochi gui --show-window
 ```
 
-On Windows, run `target\debug\mochi.exe gui --show-window`. On Linux, install the release binary and desktop entry with `./scripts/install-linux.sh` (details in [docs/linux.md](docs/linux.md); Hyprland Lua shortcut setup in [docs/hyprland-shortcuts.md](docs/hyprland-shortcuts.md)).
-
-**Onboarding flow:**
-
-1. **Permissions (macOS):** Grant **Screen Recording** and **Accessibility** (required to see and control apps), plus **Microphone** if you plan to use voice. Restart Mochi once after enabling Screen Recording.
-2. **Voice (optional):** Download a local speech model, or choose **Continue with text**.
-3. **AI account:** Connect a detected CLI subscription or enter an API key in Settings.
-4. **Controls & stop:** The hotkey shown on Home toggles the microphone (default preview: `Alt + Shift + Space`). Use **Stop** on the notch or companion to end a task. After setup, launching without `--show-window` opens directly to the floating notch / tray; on Wayland, bind a global stop shortcut via `mochi control stop` before running tasks.
-
-Replay onboarding anytime from **Settings → Voice → Review setup**.
+On Windows, run `target\debug\mochi.exe gui --show-window`. On Linux, install the release binary and desktop entry with `./scripts/install-linux.sh`. Replay onboarding anytime from **Settings → Voice → Review setup**.
 
 ### Headless Preview Snapshots
-
-Render screenshots with sample data without starting the live assistant, microphone, or menu bar:
 
 ```sh
 target/debug/mochi snap --tab home --out home.png
@@ -133,62 +193,64 @@ target/debug/mochi snap --tab notch:dark --out notch.png
 
 ---
 
+## Use It from Other Agents (MCP)
+
+Mochi includes a built-in MCP server (`stdio` by default, or Streamable HTTP bound to loopback with `MOCHI_MCP_TOKEN`):
+
+```sh
+mochi mcp                              # stdio
+mochi mcp --http 127.0.0.1:8787        # HTTP (requires MOCHI_MCP_TOKEN; non-loopback refused unless MOCHI_MCP_ALLOW_NON_LOOPBACK=1)
+mochi connect all --dry-run            # preview config changes for Claude Code, Codex, Antigravity, Cursor, OpenCode
+```
+
+Exposed tools: `desktop_observe`, `desktop_act`, `desktop_lens`, `desktop_status`, and `desktop_stop`.
+
+---
+
 ## Appearance, Voice and Privacy
 
-Fresh profiles use **Azuki · Rose** and the **Mochi** agent cursor. Existing selections retain their saved values. Open **Settings → Appearance & controls** to choose **Azuki · Rose**, **Washi · White**, **Aizome · Indigo**, or any other palette. Narrow windows call this page **Controls**. The palette applies to the notch and to the agent pointer. The left ear marks the click point, and the cursor changes expression when pressed. The Mac system pointer stays unchanged.
+Fresh profiles use **Azuki · Rose** and the **Mochi** cursor; existing selections are preserved. Choose palettes and cursor styles in **Settings → Appearance & controls** (called **Controls** on narrow windows). Your system pointer stays unchanged.
 
-Enable wake mode under **Voice** to use **“Hey Mochi”** (**“Hey Opentalk”** also works for existing users). The hotkey shown on Home toggles the microphone. Local transcription needs an installed speech pack and runs on-device. Model-backed tasks can send instructions and screen context to the selected provider.
-
-**Settings → Appearance & controls → Self-improvement → Learn & adapt automatically** controls the existing profile and new guidance. With learning enabled, explicit permanent requests such as “Always explain in detail” set a preference. “Keep it short” alone applies to that turn. A repeated request in the same session prompts an explanation of progress. Short English, Hindi and Hinglish phrases suggesting frustration, confusion, urgency or appreciation can adjust the wording of model-generated responses. The cue matcher creates no stored mood history. Existing conversation logs and profile storage still apply. Provider-backed tasks send the model guidance. Local shortcuts do not call a model solely for tone adjustment.
-
-API keys are stored in the local per-user configuration file (not an OS keychain). Keep that file private:
+- **What stays local:** Local speech transcription runs on-device once a speech pack is downloaded. Local shortcuts do not call a model solely for tone adjustment.
+- **What goes to your model:** Model-backed tasks send instructions, accessibility context, and (when needed) screenshots to your chosen provider. Password managers (`1password`, `bitwarden`, `keepass`, `keepassxc`, `lastpass`, `dashlane`, `protonpass`) are excluded from UIA reads and screenshots by default.
+- **Adaptive guidance:** Controlled by **Settings → Appearance & controls → Self-improvement → Learn & adapt automatically**. Explicit preferences (e.g., “Always explain in detail”) persist; one-turn wording cues (English, Hindi, Hinglish) store no mood history.
+- **API keys & local data:** API keys live in the local per-user config file (not an OS keychain). Keep that file private:
 
 | OS | Settings & API keys | Local data (speech models, updates) |
 | --- | --- | --- |
-| **macOS** | `~/Library/Application Support/Mochi` (legacy `Opentalk` auto-detected if present) | `~/Library/Application Support/Mochi` (legacy `Opentalk` auto-detected if present) |
+| **macOS** | `~/Library/Application Support/Mochi` (legacy `Opentalk` auto-detected) | `~/Library/Application Support/Mochi` (legacy `Opentalk` auto-detected) |
 | **Windows** | `%APPDATA%\Mochi` (legacy `Opentalk` auto-detected) | `%LOCALAPPDATA%\Mochi` (legacy `Opentalk` auto-detected) |
-| **Linux** | `$XDG_CONFIG_HOME/Mochi` (default `~/.config/Mochi`, legacy `Opentalk` auto-detected) | `$XDG_DATA_HOME/Mochi` (default `~/.local/share/Mochi`, legacy `Opentalk` auto-detected) |
+| **Linux** | `$XDG_CONFIG_HOME/Mochi` (`~/.config/Mochi`, legacy `Opentalk` auto-detected) | `$XDG_DATA_HOME/Mochi` (`~/.local/share/Mochi`, legacy `Opentalk` auto-detected) |
 
 ---
 
 ## Status and Limitations
 
-### Implemented (CI status at commit `6d72162`)
-
-- **CI on `main` (`6d72162`):** `Test macOS (Apple Silicon)` and `Test Linux (X11 and AT-SPI)` passed; **`Test Windows` failed** at `Test workspace`.
-- Redesigned companion UI, Dynamic Notch (Compact/Detailed + optional bottom placement), 11 color palettes, 5 AI cursor styles, and 4-step macOS / 3-step Windows & Linux onboarding.
-- Multi-provider discovery and adapters (8 subscription CLIs + 4 BYOK/SDK providers), local speech model selector, `"Hey Mochi"` / `"Hey Opentalk"` wake mode, and adaptive response guidance.
-- Linux X11/AT-SPI and Wayland compositor helpers, pointer-independent mode, and Hyprland shortcut helper ([docs/linux.md](docs/linux.md), [docs/hyprland-shortcuts.md](docs/hyprland-shortcuts.md)).
-- Headless snapshot renderer (`mochi snap`) and palette cursor exporter (`mochi-cursor --example mochi`).
-
 ### Known Limitations and Release Gaps
 
-- **Windows text rendering in 5.1.2** can miss Hindi, Marathi or Nepali glyphs when the system lacks a compatible font. The source on main adds [Noto Sans Devanagari 2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007) as a fallback under the [SIL Open Font License](assets/fonts/NotoSansDevanagari-OFL.txt). The published 5.1.2 installer predates that fix.
-- **Auto-updater signing:** Detached Ed25519 signature verification is wired in [`crates/mochi-app/src/updates.rs`](crates/mochi-app/src/updates.rs), but `PINNED_RELEASE_PUBKEY_HEX` is currently empty. Until built with `MOCHI_RELEASE_PUBKEY` (or legacy `OPENTALK_RELEASE_PUBKEY`), updates verify HTTPS, byte size, and GitHub's SHA-256 asset digest only.
+- **Windows Devanagari font rendering (5.1.2):** Can miss Hindi, Marathi, or Nepali glyphs when no compatible system font is present. `main` bundles [Noto Sans Devanagari 2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007) ([OFL](assets/fonts/NotoSansDevanagari-OFL.txt)); the published `v5.1.2` installer predates that fix.
+- **Auto-updater signing:** Ed25519 verification is wired in [`crates/mochi-app/src/updates.rs`](crates/mochi-app/src/updates.rs), but `PINNED_RELEASE_PUBKEY_HEX` is currently empty. Until built with `MOCHI_RELEASE_PUBKEY`, updates verify HTTPS, byte size, and GitHub's SHA-256 asset digest only.
 - **macOS signing & Gatekeeper:** `scripts/package-mac.sh` requires a Developer ID Application certificate. Ad-hoc local builds can trigger Gatekeeper warnings and one-time permission re-prompts.
-- **Plain local config for API keys:** Credentials are stored in the local per-user config file rather than an OS keychain.
-- **Wayland & speech pack limits:** Some Wayland desktops restrict global pointer position, absolute window geometry, and global `Esc` stop (see [docs/linux.md](docs/linux.md)). Built-in Linux speech downloads target glibc `x86_64` and `aarch64`.
-- **Legacy upgrade compatibility:** Mochi now uses `mochi-*` crates, `mochi` binary, `com.mochi.app`, `Mochi` data/install folders, `MOCHI_*` env vars, `Mochi-*` release assets, and `Krinz-hub/Mochi`. Existing `Opentalk` data dirs, `OPENTALK_*` env vars, legacy `Opentalk.app`/`Opentalk-Setup.exe` updater layouts, and `"Hey Opentalk"` wake phrase are still accepted as fallbacks. Moving from an existing `com.opentalk.app` macOS install to `com.mochi.app` requires a one-time permission grant.
-- **Historical model benchmarks:** Latency numbers in [MODELS.md](MODELS.md) were measured on **v3.0.0 / Windows 11** and have not been re-run on `v5.1.0` or macOS/Linux.
-- **No live demo recording yet:** Screenshots in this README come from `mochi snap` sample data; a live recorded demo GIF/video is deferred.
+- **Plain local config for API keys:** Stored in the per-user config file rather than an OS keychain.
+- **Wayland & speech pack limits:** Some Wayland desktops restrict global pointer position, absolute window geometry, and global `Esc` stop ([docs/linux.md](docs/linux.md)). Built-in Linux speech downloads target glibc `x86_64` and `aarch64`.
+- **Legacy upgrade compatibility:** Mochi accepts legacy `Opentalk` data dirs, `OPENTALK_*` env vars, `Opentalk.app`/`Opentalk-Setup.exe` updater layouts, and `"Hey Opentalk"`. Moving from `com.opentalk.app` to `com.mochi.app` on macOS requires a one-time permission grant.
+- **Historical model benchmarks:** Numbers in [MODELS.md](MODELS.md) were measured on **v3.0.0 / Windows 11** and have not been re-run on `v5.1.x` or macOS/Linux.
+- **Sample preview images:** Screenshots in this README come from `mochi snap` sample data; a live recorded demo GIF/video is deferred.
 
 ### Planned / Not Yet Shipped
 
 - Signed, notarized macOS release assets and Linux binaries attached directly to GitHub Releases.
 - Pinned Ed25519 release signature verification enabled in release CI and optional OS keychain storage for API keys.
 - Live demo recording of real end-to-end tasks.
-- Aligning internal repository URL constants and GitHub repository metadata with the Mochi brand.
 - Drag-and-drop image attachments in the command bar.
 
 ---
 
 ## Updating an Existing Installation
 
-All identifiers, crates (`mochi-*`), executable (`mochi`), bundle ID (`com.mochi.app`), data folders (`Mochi`), and release assets (`Mochi-*`) use **Mochi**. Existing `Opentalk` data folders, `OPENTALK_*` env vars, and `"Hey Opentalk"` wake phrase remain supported as automatic fallbacks.
-
-- **macOS:** Build the distribution on Apple Silicon with `scripts/package-mac.sh`. Set `SIGN_IDENTITY` to the full `Developer ID Application: …` certificate name and `NOTARY_PROFILE` to your `notarytool` profile. The updater checks both old and new signing requirements before replacing the existing bundle. Keep the same team and app identity. Moving from an ad-hoc build to a signed one may cause macOS to request permissions once, and a terminal debug build has its own permission context. To verify permission continuity, install one signed version, grant access, update in place to a second signed version, and re-test Screen Recording, Accessibility, and Microphone input.
-- **Windows:** Running `Mochi-Setup.exe` installs to `%LOCALAPPDATA%\Programs\Mochi\mochi.exe` and refreshes the `Mochi` Start menu shortcut.
-- **Linux:** Only the binary installed at `~/.local/bin/mochi` participates in in-place updates, and maintainers must attach the matching binary (and any required signature) to a GitHub release.
+- **macOS:** Build with `scripts/package-mac.sh` using `SIGN_IDENTITY="Developer ID Application: …"` and `NOTARY_PROFILE`. Keep the same team/bundle identity so macOS preserves permissions across updates.
+- **Windows:** Run `Mochi-Setup.exe` to install to `%LOCALAPPDATA%\Programs\Mochi\mochi.exe` and refresh the Start menu shortcut.
+- **Linux:** In-place updates apply only to `~/.local/bin/mochi` when maintainers attach the matching binary to a GitHub release.
 
 ---
 
@@ -196,34 +258,27 @@ All identifiers, crates (`mochi-*`), executable (`mochi`), bundle ID (`com.mochi
 
 | Crate | Responsibility |
 | --- | --- |
-| `mochi-app` | Rune GPU-rendered companion app, Dynamic Notch, settings views, and `theme.rs` tokens |
-| `mochi-core` | Core types, shared state, and centralized `branding.rs` |
-| `mochi-uia` | Native UI automation / accessibility tree inspection |
-| `mochi-cursor` | Transparent AI cursor overlay, halo ring, and click ripple rendering |
-| `mochi-providers` | AI model provider integrations |
-| `mochi-voice` | Real-time voice input and steering |
-| `mochi-agent` | Computer-use agent loop and orchestration |
+| `mochi-app` | Rune GPU-rendered companion app, Dynamic Notch, settings views, `theme.rs`, MCP server |
+| `mochi-core` | Core types, shared state, config/privacy exclusions, and `branding.rs` |
+| `mochi-uia` | Native UI automation / accessibility tree inspection & lossless DOM deltas |
+| `mochi-cursor` | Transparent AI cursor overlay, halo ring, click ripple, and CV watcher |
+| `mochi-providers` | AI model provider integrations and live token tracking |
+| `mochi-voice` | Real-time voice input, near-field VAD gating, and steering |
+| `mochi-agent` | Computer-use agent loop, chat/task routing, and orchestration |
 
 ---
 
 ## Development
-
-Run the workspace tests (network fixtures need local loopback sockets) and Hyprland shortcut tests:
 
 ```sh
 cargo test --locked --workspace
 python3 -B scripts/test_hyprland.py
 ```
 
-For the isolated Linux GTK/AT-SPI suite, see [docs/linux.md](docs/linux.md#data-and-verification).
-
-The [macOS release workflow](.github/workflows/macos-release.yml) requires `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, and `MACOS_SIGN_IDENTITY` in repository secrets. Provide `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` for notarization.
+For the isolated Linux GTK/AT-SPI suite, see [docs/linux.md](docs/linux.md#data-and-verification). The [macOS release workflow](.github/workflows/macos-release.yml) requires `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` (and optionally `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` for notarization).
 
 ---
 
-## Credits and License
+## License
 
-- **License:** [MIT License](LICENSE) — Copyright (c) 2026 **dev**.
-- **UI Framework:** [Rune](https://github.com/anomalyco/rune) (pinned revision in [`Cargo.toml`](Cargo.toml)).
-- **Typography:** Plus Jakarta Sans ([SIL OFL 1.1](assets/fonts/Jakarta-OFL.txt)) and Inter ([SIL OFL 1.1](assets/fonts/Inter-LICENSE.txt)).
-- **Brand:** Mascot and icon assets in [`assets/brand/`](assets/brand). *Formerly Opentalk. Not affiliated with OpenAI.*
+[MIT License](LICENSE) — Copyright (c) 2026 **dev**. UI framework: [Rune](https://github.com/anomalyco/rune) (pinned in [`Cargo.toml`](Cargo.toml)). Typography: Plus Jakarta Sans ([SIL OFL 1.1](assets/fonts/Jakarta-OFL.txt)), Inter ([SIL OFL 1.1](assets/fonts/Inter-LICENSE.txt)), and Noto Sans Devanagari ([SIL OFL 1.1](assets/fonts/NotoSansDevanagari-OFL.txt)). *Formerly Opentalk. Not affiliated with OpenAI.*
