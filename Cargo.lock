@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-agent"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-app"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-core"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-cursor"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-providers"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1435,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-uia"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-voice"
-version = "5.1.1"
+version = "5.1.2"
 dependencies = [
  "anyhow",
  "block2",

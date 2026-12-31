@@ -1,3 +1,13 @@
+# Mochi 5.1.2
+
+- Skip redundant screen captures after targeted clicks on accessible browser controls.
+- Send only changed accessibility nodes in supported persistent sessions. Send a full snapshot when the window, tab, element identifiers or page structure changes substantially.
+- Reduce false microphone triggers from low-frequency noise and distant speech. Very quiet commands may need a closer microphone.
+- Continue unfinished steps when a model tries to hand back a multi-step task too early.
+- Simplify live token usage in Model settings.
+
+See the [performance measurements and limitations](docs/before-after-improvements.md).
+
 # Mochi 5.1.1
 
 - Add live token usage visibility inside the Model section: live token rate (`tok/s`), tokens in use, remaining context window, per-model/session totals, and tokens saved (prompt cache hits, warm/dedup skipping, local reflex offload, and context compaction).

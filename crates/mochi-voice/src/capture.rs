@@ -805,7 +805,6 @@ fn run_continuous_listening(
     let mut stream_active = false;
     let mut last_partial = String::new();
     let mut speech_frames = 0usize;
-    let mut voiced_frames = 0usize;
     let mut quiet_frames = 0usize;
     let mut exit_reason = ListenExit::Muted;
     let silence_limit = vad.silence_limit_frames();
@@ -926,7 +925,6 @@ fn run_continuous_listening(
                     steerer.reset();
                     last_partial.clear();
                     speech_frames = 0;
-                    voiced_frames = 0;
                     quiet_frames = 0;
 
                     // Replay ONLY unconsumed ring frames (up to 14 frames / ~448ms) so opening
@@ -939,7 +937,6 @@ fn run_continuous_listening(
                         let _ = stt.feed_voiced(&lead, true);
                         // Current frame was included in `lead`, skip feeding it twice!
                         speech_frames += 1;
-                        voiced_frames += 1;
                         quiet_frames = 0;
                         continue;
                     }
@@ -950,7 +947,6 @@ fn run_continuous_listening(
 
             speech_frames += 1;
             if voiced {
-                voiced_frames += 1;
                 quiet_frames = 0;
             } else {
                 quiet_frames += 1;
@@ -1212,11 +1208,9 @@ fn run_continuous_listening(
                             && !crate::audience::is_hindi_side_talk(text)
                     }
                 };
-                // When the recognizer already decoded >= 2 words over >= 6 voiced frames (~192 ms),
-                // trust the real transcript over a borderline SNR dip on soft syllables.
-                let decoded_words = chosen_raw.split_whitespace().count();
+                // Always enforce the near-field SNR/rumble check on non-cancel speech so multi-word
+                // background TV or room chatter cannot bypass surrounding noise isolation.
                 let bg_audio = !is_cancel_command(&chosen_raw)
-                    && !(decoded_words >= 2 && voiced_frames >= 6)
                     && crate::silero::is_background_audio(&utterance_pcm, vad.noise_floor());
 
                 if confirm_intercept.load(Ordering::Relaxed) {
@@ -1319,7 +1313,6 @@ fn run_continuous_listening(
                 ui.write().last_voice_frame = None;
                 stream_active = false;
                 speech_frames = 0;
-                voiced_frames = 0;
                 quiet_frames = 0;
             }
         }

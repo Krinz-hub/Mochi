@@ -382,15 +382,7 @@ impl ToolExecutor {
             && args.get("action").and_then(Value::as_str) == Some("workspace")
             && (std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|s| !s.is_empty())
                 || std::env::var_os("NIRI_SOCKET").is_some_and(|s| !s.is_empty()));
-        let skip_cv_for_native_uia = last_snap.is_some_and(|s| {
-            !is_chromium_or_browser(&s.window.process_name)
-                && !mochi_uia::engine::is_zero_uia_gpu_process(&s.window.process_name)
-                && s.nodes.iter().filter(|n| n.is_interactive()).count() >= 8
-        }) && matches!(tool, "click" | "select" | "toggle" | "hotkey")
-            && !(tool == "click"
-                && args.get("id").is_none()
-                && args.get("name").is_none()
-                && args.get("x").is_some());
+        let skip_cv_for_native_uia = can_skip_cv_for_targeted_control(tool, args, last_snap);
         let cv_baseline = if observe_after
             && !skip_cv_for_native_uia
             && !native_workspace_check
@@ -3611,6 +3603,42 @@ fn window_matches_query(w: &WindowInfo, query_low: &str) -> bool {
     false
 }
 
+fn can_skip_cv_for_targeted_control(
+    tool: &str,
+    args: &Value,
+    last_snap: Option<&UiSnapshot>,
+) -> bool {
+    let Some(s) = last_snap else {
+        return false;
+    };
+    if mochi_uia::engine::is_zero_uia_gpu_process(&s.window.process_name) {
+        return false;
+    }
+    let interactive = s.nodes.iter().filter(|n| n.is_interactive()).count();
+    let is_raw_xy = tool == "click"
+        && args.get("id").is_none()
+        && args.get("name").is_none()
+        && args.get("x").is_some();
+    if !is_chromium_or_browser(&s.window.process_name) {
+        return interactive >= 8
+            && matches!(tool, "click" | "select" | "toggle" | "hotkey")
+            && !is_raw_xy;
+    }
+    // On DOM-rich browser pages, targeted accessible controls already get a fresh UIA snapshot;
+    // keep CV polling for raw (x,y) clicks, canvases, sparse/GPU views, navigation, and hotkeys.
+    if interactive < 12 || !matches!(tool, "click" | "select" | "toggle") || is_raw_xy {
+        return false;
+    }
+    let id = args.get("id").and_then(Value::as_str);
+    let name = args.get("name").and_then(Value::as_str);
+    if id.is_none() && name.is_none() {
+        return false;
+    }
+    s.find_node(id, name).is_some_and(|n| {
+        matches!(n.role.as_str(), "btn" | "link" | "tab" | "menu" | "chk" | "rad" | "item")
+    })
+}
+
 fn is_chromium_or_browser(process_name: &str) -> bool {
     let p = process_name.to_ascii_lowercase();
     if cfg!(target_os = "linux") && mochi_uia::is_browser_process(&p) {
@@ -5112,6 +5140,61 @@ mod tests {
         assert!(is_chromium_or_browser("chrome.exe"));
         assert!(is_chromium_or_browser("T3 Code.exe"));
         assert!(!is_chromium_or_browser("explorer.exe"));
+    }
+
+    #[test]
+    fn skips_cv_only_for_targeted_accessible_browser_controls() {
+        let mk_node = |id: &str, role: &str, name: &str| UiNode {
+            id: id.into(),
+            role: role.into(),
+            name: name.into(),
+            is_enabled: true,
+            actions: vec![mochi_uia::UiAction::Invoke],
+            ..Default::default()
+        };
+        let mut nodes: Vec<UiNode> = (1..=12)
+            .map(|i| mk_node(&format!("e{i}"), "btn", &format!("Button {i}")))
+            .collect();
+        nodes.push(mk_node("e13", "canvas", "Board"));
+        let browser = UiSnapshot {
+            window: WindowInfo {
+                hwnd: 1,
+                title: "Web App".into(),
+                process_name: "chrome.exe".into(),
+                ..Default::default()
+            },
+            nodes,
+            ..Default::default()
+        };
+        assert!(can_skip_cv_for_targeted_control(
+            "click",
+            &serde_json::json!({"id": "e1"}),
+            Some(&browser)
+        ));
+        assert!(!can_skip_cv_for_targeted_control(
+            "click",
+            &serde_json::json!({"x": 120, "y": 240}),
+            Some(&browser)
+        ));
+        assert!(!can_skip_cv_for_targeted_control(
+            "click",
+            &serde_json::json!({"id": "e13"}),
+            Some(&browser)
+        ));
+        assert!(!can_skip_cv_for_targeted_control(
+            "hotkey",
+            &serde_json::json!({"keys": "ctrl+l"}),
+            Some(&browser)
+        ));
+        let sparse = UiSnapshot {
+            nodes: browser.nodes[..5].to_vec(),
+            ..browser
+        };
+        assert!(!can_skip_cv_for_targeted_control(
+            "click",
+            &serde_json::json!({"id": "e1"}),
+            Some(&sparse)
+        ));
     }
 
     #[test]

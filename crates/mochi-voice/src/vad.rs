@@ -10,6 +10,8 @@ pub struct SimpleVad {
     silence_frames: usize,
     in_speech: bool,
     silence_limit_frames: usize,
+    hp_prev_x: f32,
+    hp_prev_y: f32,
 }
 
 impl SimpleVad {
@@ -17,11 +19,13 @@ impl SimpleVad {
     pub fn new(silence_ms: u64, frame_ms: u64) -> Self {
         let silence_limit_frames = ((silence_ms / frame_ms.max(1)).max(12)) as usize;
         Self {
-            noise_floor: 0.0012,
+            noise_floor: 0.0020,
             speech_frames: 0,
             silence_frames: 0,
             in_speech: false,
             silence_limit_frames,
+            hp_prev_x: 0.0,
+            hp_prev_y: 0.0,
         }
     }
 
@@ -33,7 +37,9 @@ impl SimpleVad {
     }
 
     pub fn reset(&mut self) {
-        self.noise_floor = 0.0012;
+        self.noise_floor = 0.0020;
+        self.hp_prev_x = 0.0;
+        self.hp_prev_y = 0.0;
         self.reset_utterance();
     }
 
@@ -54,11 +60,10 @@ impl SimpleVad {
         if samples.is_empty() {
             return (false, 0.0, false);
         }
-        let sum_sq: f32 = samples.iter().map(|s| s * s).sum();
-        let rms = (sum_sq / samples.len() as f32).sqrt();
+        let rms = crate::silero::speech_band_rms(samples, &mut self.hp_prev_x, &mut self.hp_prev_y);
 
-        // Sensitive threshold that works cleanly on USB & built-in laptop mics
-        let threshold = (self.noise_floor * 2.1 + 0.0015).clamp(0.0020, 0.025);
+        // Near-field threshold isolates close-to-mic speech over surrounding room noise.
+        let threshold = (self.noise_floor * 2.8 + 0.0030).clamp(0.0045, 0.045);
         let voiced = rms >= threshold;
 
         if voiced {
@@ -98,7 +103,7 @@ mod tests {
     #[test]
     fn immediate_speech_on_frame_zero_is_detected_and_ends_after_silence() {
         let mut vad = SimpleVad::new(512, 32);
-        let speech = vec![0.012f32; 512];
+        let speech: Vec<f32> = (0..512).map(|i| 0.025 * (i as f32 * 0.39).sin()).collect();
         let quiet = vec![0.0004f32; 512];
 
         let (v0, _, ended0) = vad.process(&speech);

@@ -597,6 +597,7 @@ impl AgentHarness {
         let mut last_point = None;
         let mut pending_images: Vec<ChatImage> = Vec::new();
         let mut view_baseline = ViewBaseline::default();
+        let mut last_sent_snap: Option<UiSnapshot> = None;
         if last_snap.is_some() {
             full_uia_count += 1;
         }
@@ -993,6 +994,7 @@ impl AgentHarness {
                 pending_images.clear();
                 observation.latest = None;
                 view_baseline.clear();
+                last_sent_snap = None;
                 verification_frame = false;
                 parse_failures = 0;
                 reminded_renderer = false;
@@ -2708,6 +2710,7 @@ impl AgentHarness {
                 turn_prompt.push_str(&hint);
                 turn_prompt.push('\n');
             }
+            let mut full_dom_prompt: Option<String> = None;
             if let Some(ref snap) = last_snap {
                 if let Some(notes_ctx) =
                     app_notes.context_for_app(&snap.window.process_name, &snap.window.title)
@@ -2715,8 +2718,10 @@ impl AgentHarness {
                     turn_prompt.push_str(&notes_ctx);
                     turn_prompt.push('\n');
                 }
+                let full_dom = snap.to_compact_prompt(90);
                 turn_prompt.push_str("\nCURRENT SCREEN UIA DOM:\n");
-                turn_prompt.push_str(&snap.to_compact_prompt(90));
+                turn_prompt.push_str(&full_dom);
+                full_dom_prompt = Some(full_dom);
             }
             if cfg.realtime_mode || cfg.reasoning_effort == mochi_core::ReasoningEffort::None {
                 if round == 1 || needs_session {
@@ -3158,10 +3163,37 @@ impl AgentHarness {
             );
             // Only a successful, persistent turn can supply a previous frame.
             let persistent = matches!(cfg.provider, mochi_core::ProviderKind::Antigravity | mochi_core::ProviderKind::Codex);
+            let is_verify_turn = self.live_status.read().activity == Activity::Verifying;
             let reset_visual_session = needs_session || is_escalated_turn || !persistent;
             if reset_visual_session {
                 image_dedup = crate::verify::ImageDeduplicator::new();
+                last_sent_snap = None;
             }
+            if !reset_visual_session && !reviewing_paint && !is_verify_turn {
+                if let (Some(prev), Some(snap), Some(full_dom)) = (
+                    last_sent_snap.as_ref(),
+                    last_snap.as_ref(),
+                    full_dom_prompt.as_deref(),
+                ) {
+                    if let Some(delta) = snap.prompt_delta_from(prev, 90, full_dom) {
+                        let needle = format!("\nCURRENT SCREEN UIA DOM:\n{full_dom}");
+                        if let Some(pos) = turn_prompt.rfind(&needle) {
+                            let replacement = format!("\nCURRENT SCREEN UIA DOM:\n{delta}");
+                            turn_prompt.replace_range(pos..pos + needle.len(), &replacement);
+                            let saved_dom_tokens = mochi_providers::estimate_tokens(full_dom)
+                                .saturating_sub(mochi_providers::estimate_tokens(&delta));
+                            if saved_dom_tokens > 0 {
+                                providers.tokens.record_dedup_saved(saved_dom_tokens);
+                            }
+                        }
+                    }
+                }
+            }
+            let pending_sent_snap = if !reviewing_paint && full_dom_prompt.is_some() {
+                last_snap.clone()
+            } else {
+                None
+            };
             let mut next_images = image_dedup.clone();
             let requested_view = view_baseline.take_for_turn(reset_visual_session);
             let context = last_snap.as_ref().map_or(0, |snap| {
@@ -3848,11 +3880,18 @@ impl AgentHarness {
                 }
             };
             stream_watcher.abort();
-            if let Some(note) = providers.take_handover() {
+            let took_over = if let Some(note) = providers.take_handover() {
+                last_sent_snap = None;
                 self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::StatusUpdate,
                     format!("Another model took over from {}", req.model), note));
+                true
+            } else {
+                false
+            };
+            if transition.is_some() {
+                last_sent_snap = None;
+                continue;
             }
-            if transition.is_some() { continue; }
 
             if restarted_for_steer && !self.hub.is_cancelled() {
                 #[cfg(target_os = "linux")]
@@ -3881,6 +3920,11 @@ impl AgentHarness {
                 Some(Ok(mut r)) => {
                     image_dedup = next_images;
                     view_baseline.commit_delivered(requested_view);
+                    if took_over || reviewing_paint {
+                        last_sent_snap = None;
+                    } else if pending_sent_snap.is_some() {
+                        last_sent_snap = pending_sent_snap;
+                    }
                     r.elapsed_ms = provider_started.elapsed().as_millis() as u64;
                     turn_token_guard.finish(
                         r.usage,
@@ -4324,6 +4368,26 @@ impl AgentHarness {
                             );
                             continue;
                         }
+                    }
+                    if premature_done_rejects < 2
+                        && !self.hub.is_cancelled()
+                        && should_reject_what_next_done(&input.text, &summary)
+                    {
+                        premature_done_rejects += 1;
+                        recovery_note = format!(
+                            "[CONTINUE FULL TASK]: Do NOT stop after the first part or ask what to do next. Complete every remaining part of \"{}\" right now without repeating finished actions, and only return done after the final step is complete (or if genuinely blocked).",
+                            input.text
+                        );
+                        self.traces.push_event(
+                            &run_id,
+                            TraceEvent::new(
+                                step,
+                                TraceEventKind::LocalDecision,
+                                "Rejected premature 'what next?' stop",
+                                &recovery_note,
+                            ),
+                        );
+                        continue;
                     }
                     if model_executed_actions == 0
                         && unexecuted_done_rejects == 0
@@ -5091,6 +5155,26 @@ impl AgentHarness {
                             // Reject hallucinated 0-action `done` on cheap low-reasoning models when
                             // the user explicitly asked for interactive UI actions (click/scroll/type/
                             // draw/paste/copy) and the model has executed ZERO desktop actions yet.
+                            if premature_done_rejects < 2
+                                && !self.hub.is_cancelled()
+                                && should_reject_what_next_done(&input.text, &final_summary)
+                            {
+                                premature_done_rejects += 1;
+                                recovery_note = format!(
+                                    "[CONTINUE FULL TASK]: Do NOT stop after the first part or ask what to do next. Complete every remaining part of \"{}\" right now without repeating finished actions, and only return done after the final step is complete (or if genuinely blocked).",
+                                    input.text
+                                );
+                                self.traces.push_event(
+                                    &run_id,
+                                    TraceEvent::new(
+                                        step,
+                                        TraceEventKind::LocalDecision,
+                                        "Rejected premature 'what next?' stop",
+                                        &recovery_note,
+                                    ),
+                                );
+                                break;
+                            }
                             if model_executed_actions == 0
                                 && unexecuted_done_rejects == 0
                                 && !self.hub.is_cancelled()
@@ -7745,6 +7829,26 @@ mod tests {
     }
 
     #[test]
+    fn rejects_premature_what_next_on_multi_step_tasks_only() {
+        assert!(super::should_reject_what_next_done(
+            "Open YouTube and search Rust, then play the first video",
+            "I opened YouTube and searched for Rust. What would you like me to do next?",
+        ));
+        assert!(super::should_reject_what_next_done(
+            "Copy the link and paste it in Google Docs",
+            "Copied the link. Should I continue?",
+        ));
+        assert!(!super::should_reject_what_next_done(
+            "Open YouTube and search Rust",
+            "Could not find the search box. What would you like me to do next?",
+        ));
+        assert!(!super::should_reject_what_next_done(
+            "Open YouTube",
+            "Opened YouTube. What would you like me to do next?",
+        ));
+    }
+
+    #[test]
     fn answers_can_be_read_while_they_arrive() {
         let part = super::partial_answer;
         assert_eq!(part(r#"{"done":"Red, gre"#).as_deref(), Some("Red, gre"));
@@ -8387,6 +8491,64 @@ fn should_reject_missing_highlight_done(goal: &str, summary: &str) -> bool {
     ["highlight", "annotate", "point out", "circle the"]
         .iter()
         .any(|p| low.contains(p))
+}
+
+fn asks_what_next(summary: &str) -> bool {
+    let low = summary.trim().to_ascii_lowercase().replace('’', "'");
+    [
+        "what would you like me to do",
+        "what would you like to do",
+        "what should i do next",
+        "what next",
+        "what do you want me to do",
+        "how would you like to proceed",
+        "would you like me to continue",
+        "would you like me to proceed",
+        "should i continue",
+        "should i proceed",
+        "want me to continue",
+        "want me to proceed",
+        "want me to do the rest",
+        "let me know what you'd like",
+        "ready for the next step",
+        "done with the first",
+    ]
+    .iter()
+    .any(|p| low.contains(p))
+}
+
+fn goal_is_multi_step(goal: &str) -> bool {
+    let low = goal.trim().to_ascii_lowercase();
+    if [" then ", ", then ", " and then ", " after that ", " afterwards ", " next, "]
+        .iter()
+        .any(|sep| low.contains(sep))
+    {
+        return true;
+    }
+    if !low.contains(" and ") && !low.contains(", ") {
+        return false;
+    }
+    const VERBS: &[&str] = &[
+        "open ", "launch ", "go to ", "switch ", "search ", "find ", "click ", "type ", "write ",
+        "paste ", "copy ", "download ", "upload ", "send ", "play ", "scroll ", "draw ", "fill ",
+        "highlight ", "annotate ", "select ", "toggle ", "create ", "save ", "rename ", "close ",
+    ];
+    VERBS.iter().filter(|v| low.contains(**v)).count() >= 2
+}
+
+/// Stops fast models from finishing step 1 of a multi-part request and asking "what next?".
+/// Real blockers (auth, missing target, permissions, ambiguous choices) still return immediately.
+fn should_reject_what_next_done(goal: &str, summary: &str) -> bool {
+    let sum_low = summary.to_ascii_lowercase();
+    const BLOCKER_WORDS: &[&str] = &[
+        "could not", "couldn't", "cannot", "can't", "unable", "blocked", "not found",
+        "not visible", "permission", "sign in", "log in", "password", "which one",
+        "which file", "missing", "error", "failed",
+    ];
+    if BLOCKER_WORDS.iter().any(|p| sum_low.contains(p)) {
+        return false;
+    }
+    asks_what_next(summary) && goal_is_multi_step(goal)
 }
 
 fn should_reject_nav_only_done(goal: &str, summary: &str) -> bool {

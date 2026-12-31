@@ -57,17 +57,35 @@ pub struct SileroVad {
     silence_limit_frames: usize,
     threshold: f32,
     noise_floor: f32,
+    hp_prev_x: f32,
+    hp_prev_y: f32,
 }
 
-/// Minimum RMS energy required to start speech (rejects quiet fan/room hum and faint distant chatter).
-/// Also scales dynamically with the tracked ambient `noise_floor` (SNR gate).
-const MIN_SPEECH_RMS: f32 = 0.0038;
-const MAX_ONSET_RMS: f32 = 0.045;
-const CONTINUE_SPEECH_RMS: f32 = 0.0018;
-const SNR_ONSET_MULTIPLIER: f32 = 1.9;
-/// Require 2 consecutive voiced 32 ms frames (64 ms) before triggering speech.
-/// The 448 ms pre-speech ring buffer ensures no opening consonants are lost.
-const ONSET_FRAMES: usize = 2;
+/// Near-field RMS & SNR gates tuned to focus on close-to-mic speech while rejecting
+/// fan/AC rumble, desk thumps, and distant surrounding voices.
+const MIN_SPEECH_RMS: f32 = 0.0065;
+const MAX_ONSET_RMS: f32 = 0.055;
+const CONTINUE_SPEECH_RMS: f32 = 0.0028;
+const SNR_ONSET_MULTIPLIER: f32 = 2.6;
+/// Require 3 consecutive voiced 32 ms frames (96 ms) before triggering speech.
+/// The 448 ms pre-speech ring buffer preserves opening consonants.
+const ONSET_FRAMES: usize = 3;
+/// One-pole high-pass (~140 Hz at 16 kHz) used only for energy gating so rumble doesn't trigger VAD.
+const HPF_ALPHA: f32 = 0.946;
+
+pub(crate) fn speech_band_rms(samples: &[f32], prev_x: &mut f32, prev_y: &mut f32) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0f32;
+    for &x in samples {
+        let y = HPF_ALPHA * (*prev_y + x - *prev_x);
+        *prev_x = x;
+        *prev_y = y;
+        sum_sq += y * y;
+    }
+    (sum_sq / samples.len() as f32).sqrt()
+}
 
 fn dynamic_onset_rms(noise_floor: f32) -> f32 {
     (noise_floor * SNR_ONSET_MULTIPLIER)
@@ -76,9 +94,9 @@ fn dynamic_onset_rms(noise_floor: f32) -> f32 {
 }
 
 fn dynamic_continue_rms(noise_floor: f32) -> f32 {
-    (noise_floor * 1.15)
+    (noise_floor * 1.45)
         .max(CONTINUE_SPEECH_RMS)
-        .min(0.015)
+        .min(0.022)
 }
 
 fn update_noise_floor(noise_floor: f32, rms: f32, in_speech: bool, prob: f32) -> f32 {
@@ -87,27 +105,28 @@ fn update_noise_floor(noise_floor: f32, rms: f32, in_speech: bool, prob: f32) ->
     }
     // Asymmetric tracking: fall quickly in quiet, adapt slowly upward to steady fan/AC/room hum.
     if rms < noise_floor {
-        (noise_floor * 0.82 + rms * 0.18).clamp(0.0005, 0.025)
+        (noise_floor * 0.82 + rms * 0.18).clamp(0.0005, 0.030)
     } else {
-        (noise_floor * 0.992 + rms * 0.008).clamp(0.0005, 0.025)
+        (noise_floor * 0.990 + rms * 0.010).clamp(0.0005, 0.030)
     }
 }
 
-/// Acoustic check on a finalized utterance buffer to filter faint distant chatter & click bursts.
+/// Acoustic check on a finalized utterance buffer to reject distant chatter, rumble, and clicks.
 pub fn is_background_audio(pcm_16k: &[f32], noise_floor: f32) -> bool {
     if pcm_16k.len() < 2_400 {
         // Under 150 ms of voiced audio is usually a cough/click/bump rather than a command.
         return true;
     }
+    let mut hp_x = 0.0f32;
+    let mut hp_y = 0.0f32;
     let mut sum_sq = 0.0f32;
     let mut peak_frame_rms = 0.0f32;
     for chunk in pcm_16k.chunks(512) {
         if chunk.is_empty() {
             continue;
         }
-        let e: f32 = chunk.iter().map(|s| s * s).sum();
-        sum_sq += e;
-        let frame_rms = (e / chunk.len() as f32).sqrt();
+        let frame_rms = speech_band_rms(chunk, &mut hp_x, &mut hp_y);
+        sum_sq += frame_rms * frame_rms * chunk.len() as f32;
         if frame_rms > peak_frame_rms {
             peak_frame_rms = frame_rms;
         }
@@ -115,7 +134,7 @@ pub fn is_background_audio(pcm_16k: &[f32], noise_floor: f32) -> bool {
     let avg_rms = (sum_sq / pcm_16k.len() as f32).sqrt();
     let snr_peak = peak_frame_rms / noise_floor.max(0.0008);
     let snr_avg = avg_rms / noise_floor.max(0.0008);
-    peak_frame_rms < MIN_SPEECH_RMS || (snr_peak < 2.1 && snr_avg < 1.5)
+    peak_frame_rms < MIN_SPEECH_RMS || (snr_peak < 2.8 && snr_avg < 2.0)
 }
 
 impl SileroVad {
@@ -142,8 +161,10 @@ impl SileroVad {
             speech_streak: 0,
             silence_frames: 0,
             silence_limit_frames,
-            threshold: 0.56,
-            noise_floor: 0.0018,
+            threshold: 0.62,
+            noise_floor: 0.0020,
+            hp_prev_x: 0.0,
+            hp_prev_y: 0.0,
         })
     }
 
@@ -157,12 +178,16 @@ impl SileroVad {
         self.in_speech = false;
         self.speech_streak = 0;
         self.silence_frames = 0;
+        self.hp_prev_x = 0.0;
+        self.hp_prev_y = 0.0;
     }
 
     pub fn reset_utterance(&mut self) {
         self.in_speech = false;
         self.speech_streak = 0;
         self.silence_frames = 0;
+        self.hp_prev_x = 0.0;
+        self.hp_prev_y = 0.0;
     }
 
     pub fn silence_limit_frames(&self) -> usize {
@@ -175,8 +200,7 @@ impl SileroVad {
         if frame.len() != 512 {
             return Err(anyhow!("SileroVad expects 512-sample frames, got {}", frame.len()));
         }
-        let sum_sq: f32 = frame.iter().map(|s| s * s).sum();
-        let rms = (sum_sq / frame.len() as f32).sqrt();
+        let rms = speech_band_rms(frame, &mut self.hp_prev_x, &mut self.hp_prev_y);
 
         let mut block = Vec::with_capacity(64 + 512);
         block.extend_from_slice(&self.context);
@@ -331,10 +355,14 @@ mod tests {
         // Short click (<150ms) and quiet distant murmur are rejected as background audio.
         let click = vec![0.02f32; 1_024];
         assert!(is_background_audio(&click, 0.003));
-        let distant = vec![0.004f32; 16_000];
+        // Alternating 1 kHz tone simulates speech energy that survives the 140 Hz high-pass filter.
+        let distant: Vec<f32> = (0..16_000).map(|i| 0.005 * (i as f32 * 0.39).sin()).collect();
         assert!(is_background_audio(&distant, 0.003));
+        // Steady low-frequency AC/fan hum (~38 Hz) is attenuated by the high-pass gate.
+        let rumble: Vec<f32> = (0..16_000).map(|i| 0.02 * (i as f32 * 0.015).sin()).collect();
+        assert!(is_background_audio(&rumble, 0.003));
         // Clear nearby command passes cleanly.
-        let command = vec![0.025f32; 16_000];
+        let command: Vec<f32> = (0..16_000).map(|i| 0.035 * (i as f32 * 0.39).sin()).collect();
         assert!(!is_background_audio(&command, 0.003));
     }
 }

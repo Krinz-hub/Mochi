@@ -328,17 +328,10 @@ impl UiSnapshot {
             self.captured_ms
         ));
 
-        let mut ordered: Vec<&UiNode> = self.nodes.iter().collect();
-        ordered.sort_by_key(|n| match n.layer {
-            Some(UiLayer::Menu) => 0u8,
-            Some(UiLayer::Popover) => 1,
-            Some(UiLayer::Sheet) => 2,
-            Some(UiLayer::Dialog) => 3,
-            None => 4,
-        });
+        let mut ordered = self.ordered_prompt_nodes();
 
         let mut shown = 0usize;
-        for node in ordered {
+        for node in ordered.drain(..) {
             if shown >= max_nodes {
                 let remaining = self.nodes.len().saturating_sub(shown);
                 if remaining > 0 {
@@ -346,61 +339,7 @@ impl UiSnapshot {
                 }
                 break;
             }
-            let (cx, cy) = node.center();
-            let mut line = if let Some(layer) = node.layer {
-                format!("[{}] {} {} ", layer.tag(), node.id, node.role)
-            } else {
-                format!("{} {} ", node.id, node.role)
-            };
-            let name_limit = if matches!(node.role.as_str(), "text" | "heading" | "item" | "link" | "edit") {
-                120
-            } else {
-                64
-            };
-            if !node.name.is_empty() {
-                line.push_str(&format!("\"{}\"", truncate_str(&node.name, name_limit)));
-            } else if !node.automation_id.is_empty() {
-                line.push_str(&format!("#{}", truncate_str(&node.automation_id, 36)));
-            } else {
-                line.push_str("\"\"");
-            }
-            if node.name.is_empty() || node.name.chars().count() <= 2 {
-                if let Some(help) = &node.help {
-                    if !help.is_empty() && !help.eq_ignore_ascii_case(&node.name) {
-                        line.push_str(&format!(" help=\"{}\"", truncate_str(help, 48)));
-                    }
-                }
-                if let Some(anc) = &node.ancestor {
-                    if !anc.is_empty() {
-                        line.push_str(&format!(" in=\"{}\"", truncate_str(anc, 36)));
-                    }
-                }
-            }
-            if let Some(dlg) = &node.dialog_title {
-                if !dlg.is_empty() {
-                    line.push_str(&format!(" dlg=\"{}\"", truncate_str(dlg, 36)));
-                }
-            }
-            if node.is_protected {
-                line.push_str(" val=\"[PROTECTED]\"");
-            } else if let Some(val) = &node.value {
-                if !val.is_empty() && val != &node.name {
-                    line.push_str(&format!(" val=\"{}\"", truncate_str(val, 64)));
-                }
-            }
-            if let Some(st) = &node.state {
-                line.push_str(&format!(" ({})", st));
-            }
-            if node.has_focus {
-                line.push_str(" *FOCUS*");
-            }
-            line.push_str(&format!(" @({},{})", cx, cy));
-            if !node.actions.is_empty() {
-                let tags: Vec<&str> = node.actions.iter().map(|a| a.short_tag()).collect();
-                line.push_str(&format!(" [{}]", tags.join(",")));
-            }
-            line.push('\n');
-            out.push_str(&line);
+            out.push_str(&Self::format_prompt_node_line(node));
             shown += 1;
         }
 
@@ -413,7 +352,184 @@ impl UiSnapshot {
         out
     }
 
+    fn ordered_prompt_nodes(&self) -> Vec<&UiNode> {
+        let mut ordered: Vec<&UiNode> = self.nodes.iter().collect();
+        ordered.sort_by_key(|n| match n.layer {
+            Some(UiLayer::Menu) => 0u8,
+            Some(UiLayer::Popover) => 1,
+            Some(UiLayer::Sheet) => 2,
+            Some(UiLayer::Dialog) => 3,
+            None => 4,
+        });
+        ordered
+    }
+
+    /// Returns a lossless DOM delta against `prev` for warm persistent sessions,
+    /// or `None` when a full DOM should be sent (window/tab/chrome change, shifted or
+    /// duplicate IDs, privacy window, or delta >= 45% of `full_prompt`).
+    pub fn prompt_delta_from(
+        &self,
+        prev: &UiSnapshot,
+        max_nodes: usize,
+        full_prompt: &str,
+    ) -> Option<String> {
+        if self.is_excluded_window
+            || prev.is_excluded_window
+            || self.window.hwnd != prev.window.hwnd
+            || self.window.title != prev.window.title
+            || self.window.process_name != prev.window.process_name
+            || self.window.rect != prev.window.rect
+            || self.is_sparse != prev.is_sparse
+        {
+            return None;
+        }
+        fn open_key(s: &UiSnapshot) -> Vec<(isize, &str, &str)> {
+            s.open_windows
+                .iter()
+                .filter(|w| !crate::engine::is_self_window(w))
+                .take(8)
+                .map(|w| (w.hwnd, w.title.as_str(), w.process_name.as_str()))
+                .collect()
+        }
+        fn tab_key(s: &UiSnapshot) -> Vec<(&str, bool)> {
+            s.browser_tabs
+                .iter()
+                .take(12)
+                .map(|t| (t.title.as_str(), t.is_selected))
+                .collect()
+        }
+        if open_key(self) != open_key(prev) || tab_key(self) != tab_key(prev) {
+            return None;
+        }
+
+        let prev_shown: Vec<&UiNode> = prev.ordered_prompt_nodes().into_iter().take(max_nodes).collect();
+        let curr_shown: Vec<&UiNode> = self.ordered_prompt_nodes().into_iter().take(max_nodes).collect();
+        let mut prev_map: HashMap<&str, (&UiNode, String)> = HashMap::with_capacity(prev_shown.len());
+        for node in &prev_shown {
+            if prev_map
+                .insert(node.id.as_str(), (*node, Self::format_prompt_node_line(node)))
+                .is_some()
+            {
+                return None;
+            }
+        }
+
+        let mut curr_ids: HashSet<&str> = HashSet::with_capacity(curr_shown.len());
+        let mut added = Vec::new();
+        let mut changed = Vec::new();
+        for node in &curr_shown {
+            if !curr_ids.insert(node.id.as_str()) {
+                return None;
+            }
+            let line = Self::format_prompt_node_line(node);
+            if let Some((old, old_line)) = prev_map.get(node.id.as_str()) {
+                // Reused ID mapped to a different control means indices shifted: send full DOM.
+                if old.fingerprint() != node.fingerprint()
+                    || old.layer != node.layer
+                    || old.dialog_title != node.dialog_title
+                {
+                    return None;
+                }
+                if *old_line != line || old.is_enabled != node.is_enabled {
+                    changed.push(format!("~ {line}"));
+                }
+            } else {
+                added.push(format!("+ {line}"));
+            }
+        }
+        let removed: Vec<String> = prev_shown
+            .iter()
+            .filter(|old| !curr_ids.contains(old.id.as_str()))
+            .map(|old| format!("- {} {} \"{}\"\n", old.id, old.role, truncate_str(&old.name, 32)))
+            .collect();
+
+        let out = if removed.is_empty() && changed.is_empty() && added.is_empty() {
+            "DOM unchanged from previous turn (same window, element IDs, states, and coordinates).\n"
+                .to_string()
+        } else {
+            let mut s = String::from(
+                "DOM delta (same window; omitted IDs unchanged, +=added, ~=updated, -=removed):\n",
+            );
+            for l in removed {
+                s.push_str(&l);
+            }
+            for l in changed {
+                s.push_str(&l);
+            }
+            for l in added {
+                s.push_str(&l);
+            }
+            if self.nodes.len() > curr_shown.len() && self.nodes.len() != prev.nodes.len() {
+                s.push_str(&format!("... (+{} more)\n", self.nodes.len() - curr_shown.len()));
+            }
+            s
+        };
+
+        if out.len() * 100 >= full_prompt.len() * 45 {
+            return None;
+        }
+        Some(out)
+    }
+
     /// Computes a concise structural diff from a previous snapshot for real-time DOM-change steering.
+    fn format_prompt_node_line(node: &UiNode) -> String {
+        let (cx, cy) = node.center();
+        let mut line = if let Some(layer) = node.layer {
+            format!("[{}] {} {} ", layer.tag(), node.id, node.role)
+        } else {
+            format!("{} {} ", node.id, node.role)
+        };
+        let name_limit = if matches!(node.role.as_str(), "text" | "heading" | "item" | "link" | "edit") {
+            120
+        } else {
+            64
+        };
+        if !node.name.is_empty() {
+            line.push_str(&format!("\"{}\"", truncate_str(&node.name, name_limit)));
+        } else if !node.automation_id.is_empty() {
+            line.push_str(&format!("#{}", truncate_str(&node.automation_id, 36)));
+        } else {
+            line.push_str("\"\"");
+        }
+        if node.name.is_empty() || node.name.chars().count() <= 2 {
+            if let Some(help) = &node.help {
+                if !help.is_empty() && !help.eq_ignore_ascii_case(&node.name) {
+                    line.push_str(&format!(" help=\"{}\"", truncate_str(help, 48)));
+                }
+            }
+            if let Some(anc) = &node.ancestor {
+                if !anc.is_empty() {
+                    line.push_str(&format!(" in=\"{}\"", truncate_str(anc, 36)));
+                }
+            }
+        }
+        if let Some(dlg) = &node.dialog_title {
+            if !dlg.is_empty() {
+                line.push_str(&format!(" dlg=\"{}\"", truncate_str(dlg, 36)));
+            }
+        }
+        if node.is_protected {
+            line.push_str(" val=\"[PROTECTED]\"");
+        } else if let Some(val) = &node.value {
+            if !val.is_empty() && val != &node.name {
+                line.push_str(&format!(" val=\"{}\"", truncate_str(val, 64)));
+            }
+        }
+        if let Some(st) = &node.state {
+            line.push_str(&format!(" ({})", st));
+        }
+        if node.has_focus {
+            line.push_str(" *FOCUS*");
+        }
+        line.push_str(&format!(" @({},{})", cx, cy));
+        if !node.actions.is_empty() {
+            let tags: Vec<&str> = node.actions.iter().map(|a| a.short_tag()).collect();
+            line.push_str(&format!(" [{}]", tags.join(",")));
+        }
+        line.push('\n');
+        line
+    }
+
     pub fn diff_from(&self, prev: &UiSnapshot) -> Option<String> {
         let mut lines = Vec::new();
 
@@ -887,5 +1003,63 @@ mod tests {
             ..Default::default()
         };
         assert!(browser.find_node(None, Some("TargetFolder")).is_none());
+    }
+
+    #[test]
+    fn prompt_delta_from_handles_unchanged_small_diff_shifted_ids_window_change_and_oversize() {
+        let make_snap = |hwnd: isize, title: &str, nodes: Vec<UiNode>| UiSnapshot {
+            window: WindowInfo {
+                hwnd,
+                title: title.into(),
+                process_name: "chrome.exe".into(),
+                rect: Rect { left: 0, top: 0, right: 1280, bottom: 720 },
+                ..Default::default()
+            },
+            nodes,
+            ..Default::default()
+        };
+        let mk = |id: &str, role: &str, name: &str| UiNode {
+            id: id.into(),
+            role: role.into(),
+            name: name.into(),
+            is_enabled: true,
+            rect: Rect { left: 10, top: 10, right: 110, bottom: 40 },
+            actions: vec![UiAction::Invoke],
+            ..Default::default()
+        };
+        let base_nodes: Vec<UiNode> = (1..=14)
+            .map(|i| mk(&format!("e{i}"), "btn", &format!("Control Button {i}")))
+            .collect();
+        let prev = make_snap(42, "Demo Page", base_nodes.clone());
+        let prev_full = prev.to_compact_prompt(90);
+
+        let unchanged = prev.prompt_delta_from(&prev, 90, &prev_full).unwrap();
+        assert!(unchanged.contains("unchanged"));
+
+        let mut small_nodes = base_nodes.clone();
+        small_nodes[2].state = Some("checked".into());
+        small_nodes.push(mk("e15", "btn", "Save Now"));
+        small_nodes.remove(13);
+        let small = make_snap(42, "Demo Page", small_nodes);
+        let small_full = small.to_compact_prompt(90);
+        let delta = small.prompt_delta_from(&prev, 90, &small_full).unwrap();
+        assert!(delta.contains("~ e3 btn \"Control Button 3\" (checked)"));
+        assert!(delta.contains("+ e15 btn \"Save Now\""));
+        assert!(delta.contains("- e14 btn \"Control Button 14\""));
+
+        let mut shifted_nodes = base_nodes.clone();
+        shifted_nodes[0].name = "Different Button".into();
+        let shifted = make_snap(42, "Demo Page", shifted_nodes);
+        assert!(shifted.prompt_delta_from(&prev, 90, &shifted.to_compact_prompt(90)).is_none());
+
+        let other_win = make_snap(99, "Demo Page", base_nodes.clone());
+        assert!(other_win.prompt_delta_from(&prev, 90, &other_win.to_compact_prompt(90)).is_none());
+
+        let mut many_changed = base_nodes;
+        for n in &mut many_changed[..10] {
+            n.value = Some("updated-state-value".into());
+        }
+        let large = make_snap(42, "Demo Page", many_changed);
+        assert!(large.prompt_delta_from(&prev, 90, &large.to_compact_prompt(90)).is_none());
     }
 }
