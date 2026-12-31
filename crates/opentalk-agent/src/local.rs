@@ -174,7 +174,7 @@ fn is_self_app_alias(name: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "opentalk" | "opentalkexe")
+    matches!(compact.as_str(), "mochi" | "mochiexe" | "opentalk" | "opentalkexe")
 }
 
 /// Instant target-return / tab-switch resolver for `"go back to whatsapp"`, `"return to youtube"`,
@@ -256,7 +256,7 @@ fn switch_target_action(
         }
     }
 
-    // Skip generic pronouns, STT mishearings like "our screen", and self ("Opentalk")
+    // Skip generic pronouns, STT mishearings like "our screen", and self ("Mochi")
     if target.len() < 2
         || is_self_app_alias(target)
         || matches!(
@@ -1541,14 +1541,14 @@ mod tests {
         assert_eq!(wa_multi.args["target"], "whatsapp");
         assert!(wa_multi.has_trailing_clause);
 
-        // Returning to desktop app or browser works too, and NEVER targets Opentalk itself!
+        // Returning to desktop app or browser works too, and NEVER targets Mochi itself!
         let paint = early_launch(&final_ev("Switch back to Paint"), None).unwrap();
         assert_eq!(paint.tool, "switch_tab");
         assert_eq!(paint.args["fallback_app"], "paint");
         let br = early_launch(&final_ev("Go back to my browser"), None).unwrap();
         assert_eq!(br.tool, "window_control");
         assert_eq!(br.args["title"], "browser");
-        assert!(early_launch(&final_ev("Go back to Opentalk"), None).is_none());
+        assert!(early_launch(&final_ev("Go back to Mochi"), None).is_none());
 
         // Demo-grade generalized mid-sentence launches:
         let lofi = early_launch(&final_ev("Open lofi music in YouTube"), None).unwrap();
@@ -1799,7 +1799,7 @@ pub(crate) fn absolute_workspace(text: &str) -> Option<Value> {
 #[cfg(target_os = "linux")]
 fn desktop_command(cmd: &str) -> Option<Value> {
     let mut cmd = cmd;
-    while let Some(tail) = ["opentalk", "opentalk", "open talk", "please", "can you", "could you", "i want you to", "i need you to", "i'd like you to"]
+    while let Some(tail) = ["mochi", "opentalk", "open talk", "please", "can you", "could you", "i want you to", "i need you to", "i'd like you to"]
         .iter().find_map(|p| cmd.strip_prefix(p).filter(|tail| tail.starts_with([' ', ',']))) {
         cmd = tail.trim_start_matches([' ', ',']);
     }
@@ -1877,7 +1877,7 @@ fn desktop_commands_wait_for_complete_speech() {
     assert_eq!(launch("open app launcher").unwrap().1["action"], "launcher");
     assert!(desktop_command("workspace 3 and close everything").is_none());
     assert!(desktop_command("workspace 0").is_none());
-    for phrase in ["Okay, I want you to go to workspace two.", "Hey Opentalk, switch to workspace two", "Go to workspace too."] {
+    for phrase in ["Okay, I want you to go to workspace two.", "Hey Mochi, switch to workspace two", "Go to workspace too."] {
         assert_eq!(launch(phrase), Some(("window_control", json!({"action":"workspace","workspace":2}))));
         assert!(launch_with_catalog_state(phrase, false, None).is_none());
     }

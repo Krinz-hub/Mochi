@@ -1,6 +1,6 @@
 # Linux
 
-Opentalk runs as a regular user in a graphical session. The Rust companion embeds Python helpers that use the system GTK and AT-SPI libraries. Use the same user and D-Bus session as the apps you want to control. Running with sudo can put the agent on the wrong bus.
+Mochi runs as a regular user in a graphical session. The Rust companion embeds Python helpers that use the system GTK and AT-SPI libraries. Use the same user and D-Bus session as the apps you want to control. Running with sudo can put the agent on the wrong bus.
 
 ## Install
 

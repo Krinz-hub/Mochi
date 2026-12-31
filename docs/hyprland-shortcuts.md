@@ -15,11 +15,11 @@ It tries Alt+Shift, Super+Shift, Ctrl+Alt+Shift, Super+Alt+Shift and
 Super+Ctrl+Shift in order. If a key has no free combination, nothing changes.
 The keycode check assumes standard evdev XKB codes. Check custom layouts manually.
 
-Add `--apply` to replace the three Opentalk shortcut preferences and install
+Add `--apply` to replace the three Mochi shortcut preferences and install
 the marked Lua block. Keep manual edits outside that block. Reload Hyprland
 if automatic reload is disabled, check `hyprctl configerrors`, then open the
 companion. Re-run the preview after changing your desktop bindings.
 To uninstall, remove the marked block and restore your preferred shortcuts
-in Opentalk's config.json while the app is closed.
+in Mochi's config.json while the app is closed.
 
 Run `python3 scripts/test_hyprland.py` to test selection without a desktop.

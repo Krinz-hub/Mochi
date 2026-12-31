@@ -112,7 +112,7 @@ pub fn generate_signing_keypair(out: &Path) -> Result<String> {
         std::fs::create_dir_all(parent)?;
     }
     let encoded_priv = format!(
-        "# Opentalk offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
+        "# Mochi offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
         base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref())
     );
     std::fs::write(out, encoded_priv)
@@ -333,7 +333,7 @@ pub async fn check() -> Result<String> {
     let pubkey = pinned_release_pubkey()?;
     let client = reqwest::Client::builder()
         .https_only(true)
-        .user_agent(concat!("Opentalk/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Mochi/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(120))
         .build()?;
     let response = client

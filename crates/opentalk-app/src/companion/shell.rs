@@ -105,12 +105,8 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
         row().key("sidebar-titlebar").w_full().h(34.).window_drag()
     });
     let brand = row().key("sidebar-brand").w_full().px(18.).gap(10.).items_center()
-        .child(crate::art::sidebar_mark(30.))
-        .child(col().gap(1.)
-            .child(row().gap(6.).items_center()
-                .child(text(opentalk_core::branding::APP_NAME).font(inter_style(16.5, 650.).lh(20.)).color(text_primary()))
-                .child(pill_badge(APP_SHORT_VERSION, crate::theme::purple_alt())))
-            .child(text(format!("by {}", opentalk_core::branding::DEVELOPER)).font(inter_style(11., 450.).lh(13.)).color(text_dim())));
+        .child(crate::art::sidebar_mark(38.))
+        .child(text(opentalk_core::branding::APP_NAME).font(inter_style(22., 700.)).color(text_primary()));
     let brand = if has_titlebar {
         // Preserve the logo center and navigation position below the 34-point strip.
         brand.h(64.).pb(8.)
@@ -148,7 +144,6 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
                 if tab == ActiveTab::Timeline { s.fresh_session = false; }
                 s.tab = tab;
             })
-            .child(el().w(3.).h(16.).radius(1.5).fill(if active { accent() } else { Color::TRANSPARENT }))
             .child(icon(ic, 16.5).color(if active { accent() } else { text_muted() }))
             .child(
                 text(label)
@@ -178,22 +173,16 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
         .px(12.)
         .gap(3.)
         .child(new_session.mb(6.))
-        .child(nav_item("Timeline", &ICON_TIMELINE, ActiveTab::Timeline, "nav-timeline"))
-        .child(nav_item("Settings", &ICON_MODELS, ActiveTab::Models, "nav-models"));
+        .children((!s.runs.is_empty() || s.tab == ActiveTab::Models).then(|| nav_item("Timeline", &ICON_TIMELINE, ActiveTab::Timeline, "nav-timeline")));
 
-    let mut runs_list = col().w_full().gap(4.);
-    if s.runs.is_empty() {
-        runs_list = runs_list.child(text("Your tasks will appear here.")
-            .font(inter_style(13., 420.).lh(18.)).color(text_dim()).wrap().px(11.).py(6.));
-    }
-    for run in s.runs.iter().rev().take(24) {
+    let preferences = s.tab == ActiveTab::Models && !s.menu_open;
+    let mut runs_list = if preferences {
+        super::settings::model::navigation(s,true,false)
+    } else { col().w_full().gap(4.) };
+    for run in s.runs.iter().rev().take(if preferences { 0 } else { 24 }) {
         let id = run.run_id.clone();
         let selected = !s.fresh_session && s.tab == ActiveTab::Timeline && s.selected_run_id.as_ref() == Some(&id);
-        let count = run.events.iter().filter(|e| e.kind == TraceEventKind::RunStarted).count();
-        let label = if count > 1 { format!("{count} commands") } else { short_model(&run.model) };
         let status = match run.success { Some(true) => "Completed", Some(false) => "Stopped", None => "Running" };
-        let duration = run.total_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.))
-            .unwrap_or_else(|| status.into());
         runs_list = runs_list.child(
             row().key(format!("run-{id}")).role("button").label(format!("{status} · {}", run.goal))
                 .w_full().px(11.).py(10.).gap(10.).radius(10.)
@@ -210,43 +199,12 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
                 .child(col().grow(1.).shrink().min_w(0.).gap(3.)
                     .child(text(run.goal.clone()).truncate().font(inter_style(13., 520.).lh(17.))
                         .color(if selected { text_primary() } else { text_muted() }))
-                    .child(text(format!("{label}  ·  {duration}")).truncate()
+                    .child(text(status).truncate()
                         .font(inter_style(11.5, 430.).lh(15.)).color(text_dim()))),
         );
     }
 
-    let shortcut = if s.recording_hotkey {
-        "Press keys…".to_string()
-    } else {
-        s.cfg_snapshot.hotkeys.toggle_notch.replace('+', " + ")
-    };
-    let shortcut_button = row().key("footer-hotkey-recorder").w_full()
-        .h(40.).px(10.).gap(10.).radius(9.).items_center().hover(bg_hover())
-        .role("button").label("Change microphone shortcut")
-        .help("Record a new shortcut. Press Esc to cancel.")
-        .on_press(|s: &mut CompanionState| s.start_recording_hotkey())
-        .child(icon(&ICON_MIC, 17.).color(if s.voice_ui.listening { accent() } else { text_muted() }))
-        .child(text("Voice").font(inter_style(13., 500.)).color(text_muted()))
-        .child(el().grow(1.))
-        .child(row().px(7.).py(4.).radius(6.).shrink().min_w(0.)
-            .fill(text_primary().alpha(0.055)).border(1., text_primary().alpha(0.08))
-            .child(text(shortcut).font(inter_style(11.5, 500.).lh(14.)).truncate()
-                .color(if s.recording_hotkey { accent() } else { text_muted() })));
-
     let ultra_button = ultra_shortcut(s, k, "sidebar-ultra-fast").w_full();
-
-    let dev_badge = row().key("sidebar-developer").w_full()
-        .h(34.).px(11.).gap(8.).radius(9.).items_center().hover(bg_hover().alpha(0.6))
-        .role("button").label("About Opentalk")
-        .help("Opentalk — developed by dev")
-        .on_press(|s: &mut CompanionState| {
-            s.menu_open = false;
-            s.toast = Some(format!("{} {} · Developed by {}", opentalk_core::branding::APP_NAME, APP_SHORT_VERSION, opentalk_core::branding::DEVELOPER));
-        })
-        .child(icon(&ICON_DEV, 14.5).color(crate::theme::purple_alt()))
-        .child(text(format!("Built by {}", opentalk_core::branding::DEVELOPER)).truncate().font(inter_style(12., 500.).lh(16.)).color(text_muted()))
-        .child(el().grow(1.))
-        .child(text(APP_SHORT_VERSION).font(inter_style(11., 500.)).color(text_dim()));
 
     let mut footer = col().w_full().px(12.).pt(10.).pb(12.).gap(6.)
         .border_sides([1., 0., 0., 0.], border_subtle());
@@ -258,14 +216,14 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
                 s.settings_page = 4;
             }).build(k).key("show-updates"));
     }
-    let footer = footer.child(ultra_button).child(shortcut_button).child(model).child(dev_badge);
+    let footer = footer.children((s.tab != ActiveTab::Models || s.cfg_snapshot.ultra_fast_mode).then_some(ultra_button)).children((s.tab == ActiveTab::Models || (!s.runs.is_empty() && !s.fresh_session)).then_some(model)).child(nav_item("Settings", &ICON_MODELS, ActiveTab::Models, "nav-models"));
 
     let sidebar = if blurred && cfg!(target_os = "macos") {
         col().fill(bg_sidebar().alpha(0.92)).system_material(rune::SystemMaterial::Sidebar)
     } else if blurred {
         col().fill(bg_sidebar().alpha(0.92))
     } else {
-        col().gradient(bg_sidebar(), bg_void())
+        col().fill(bg_sidebar())
     };
     sidebar
         .key("sidebar")
@@ -275,8 +233,8 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
         .children(titlebar)
         .child(brand)
         .child(nav)
-        .child(text("RECENT TASKS").px(22.).pt(22.).pb(8.)
-            .font(inter_style(10.5, 620.).lh(14.)).color(text_dim()))
+        .children((preferences || !s.runs.is_empty()).then(|| text(if preferences { "Preferences" } else { "Recent tasks" }).px(22.).pt(22.).pb(8.)
+            .font(inter_style(10.5, 620.).lh(14.)).color(text_muted())))
         .child(
             runs_list
                 .px(12.)

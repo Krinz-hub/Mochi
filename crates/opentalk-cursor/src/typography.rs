@@ -1,12 +1,12 @@
-//! Inter is shipped with the app so native overlays and the Rune UI share metrics.
-//! When text contains scripts missing from Inter (such as Arabic), we fall back to a system font
+//! Plus Jakarta Sans is shipped with the app so native overlays and the Rune UI share metrics.
+//! When text contains scripts missing from Plus Jakarta Sans (such as Arabic), we fall back to a system font
 //! and apply contextual shaping + visual BiDi ordering for `fontdue`'s glyph-by-glyph rasterizer.
 use fontdue::{Font, FontSettings};
 use std::borrow::Cow;
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
-pub const TRACKING: f32 = -0.06;
+pub const TRACKING: f32 = -0.012;
 
 pub fn inter(semibold: bool) -> Option<&'static Font> {
     static REGULAR: OnceLock<Option<Font>> = OnceLock::new();
@@ -14,19 +14,19 @@ pub fn inter(semibold: bool) -> Option<&'static Font> {
     let (slot, bytes): (_, &[u8]) = if semibold {
         (
             &SEMIBOLD,
-            include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"),
+            include_bytes!("../../../assets/fonts/PlusJakartaSans_600SemiBold.ttf"),
         )
     } else {
         (
             &REGULAR,
-            include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
+            include_bytes!("../../../assets/fonts/PlusJakartaSans_400Regular.ttf"),
         )
     };
     slot.get_or_init(|| Font::from_bytes(bytes, FontSettings::default()).ok())
         .as_ref()
 }
 
-/// System fallback font for Korean / CJK scripts missing from Inter.
+/// System fallback font for Korean / CJK scripts missing from Plus Jakarta Sans.
 fn cjk_fallback(semibold: bool) -> Option<&'static Font> {
     static REGULAR: OnceLock<Option<Font>> = OnceLock::new();
     static SEMIBOLD: OnceLock<Option<Font>> = OnceLock::new();
@@ -82,7 +82,7 @@ fn cjk_fallback(semibold: bool) -> Option<&'static Font> {
     .as_ref()
 }
 
-/// System fallback font for Devanagari (Hindi, Marathi, Nepali) missing from Inter.
+/// System fallback font for Devanagari (Hindi, Marathi, Nepali) missing from Plus Jakarta Sans.
 fn devanagari_fallback(semibold: bool) -> Option<&'static Font> {
     static REGULAR: OnceLock<Option<Font>> = OnceLock::new();
     static SEMIBOLD: OnceLock<Option<Font>> = OnceLock::new();
@@ -545,7 +545,8 @@ mod tests {
             let line = fit("Résumé — detailed project notes.pdf", 14., Some(font), 110.);
             assert!(line.ends_with('…'));
             assert!(measure_text(&line, 14., Some(font)) <= 110.);
-            assert_eq!(advance(10., 20.), 8.8);
+            // Plus Jakarta Sans uses -1.2% tracking.
+            assert!((advance(10., 20.) - 9.76).abs() < 0.001);
         }
     }
 

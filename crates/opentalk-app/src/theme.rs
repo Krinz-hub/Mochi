@@ -1,4 +1,4 @@
-//! Centralized Opentalk design tokens.
+//! Centralized Mochi design tokens.
 //!
 //! Every surface, text, border, accent, radius, spacing, and typography value in
 //! the companion app, settings window, onboarding, and dev component showcase
@@ -8,7 +8,7 @@ use opentalk_core::ThemePalette;
 use rune::{Color, TextStyle};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-static ACTIVE_PALETTE: AtomicU8 = AtomicU8::new(0);
+static ACTIVE_PALETTE: AtomicU8 = AtomicU8::new(10);
 
 pub fn set_palette(palette: ThemePalette) {
     ACTIVE_PALETTE.store(palette.to_u8(), Ordering::Relaxed);
@@ -55,9 +55,9 @@ pub fn text_primary() -> Color { Color::srgb(palette().colors().text_primary) }
 pub fn text_secondary() -> Color { Color::srgb(palette().colors().text_secondary) }
 pub fn text_muted() -> Color { Color::srgb(palette().colors().text_muted) }
 
-pub fn success() -> Color { Color::srgb(SUCCESS) }
-pub fn warning() -> Color { Color::srgb(WARNING) }
-pub fn error() -> Color { Color::srgb(ERROR) }
+pub fn success() -> Color { Color::srgb(if light() { 0x137349 } else { SUCCESS }) }
+pub fn warning() -> Color { Color::srgb(if light() { 0x8D5200 } else { WARNING }) }
+pub fn error() -> Color { Color::srgb(if light() { 0xB42934 } else { ERROR }) }
 
 pub fn contrast_ink() -> Color { Color::srgb(palette().colors().contrast_ink) }
 
@@ -90,3 +90,18 @@ pub fn label() -> TextStyle { inter(13.0, 500.0).lh(18.0) }
 pub fn caption() -> TextStyle { inter(12.0, 400.0).lh(18.0) }
 #[allow(dead_code)]
 pub fn shortcut() -> TextStyle { inter(11.0, 500.0).lh(14.0) }
+
+pub fn light() -> bool { matches!(palette(), ThemePalette::Washi | ThemePalette::Azuki) }
+
+pub fn rgb(hex: u32) -> (u8,u8,u8) { opentalk_core::PaletteColors::rgb(hex) }
+pub fn paint(hex: u32, alpha: u8) -> tiny_skia::Color {
+    let (r,g,b) = rgb(hex);
+    tiny_skia::Color::from_rgba8(r,g,b,alpha)
+}
+pub fn spectrum(t: f32) -> (u8,u8,u8) {
+    let c = palette().colors();
+    let (r,g,b) = rgb(c.accent);
+    let (x,y,z) = rgb(c.highlight);
+    let mix = |a:u8,b:u8| (a as f32 + (b as f32-a as f32)*t) as u8;
+    (mix(r,x),mix(g,y),mix(b,z))
+}

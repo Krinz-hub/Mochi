@@ -36,29 +36,17 @@ impl Layout {
             .gap(12.)
             .clip_rounded(0.);
         let small = self.width < 430.;
-        // Leave the lower edge clear for provider notices, including during resize.
-        if self.height > 275. && !self.compact {
-            let eyebrow = row()
-                .key("home-eyebrow")
-                .px(11.)
-                .py(4.5)
-                .radius(999.)
-                .gap(7.)
-                .items_center()
-                .fill(accent().alpha(0.09))
-                .border(1., accent().alpha(0.24))
-                .child(el().size(6., 6.).radius(3.).fill(if s.voice_ui.listening { success_color() } else { accent() }))
-                .child(text(if s.voice_ui.listening { "LISTENING" } else { "OPENTALK  ·  DESKTOP AI" })
-                    .font(inter_style(10.5, 620.).lh(13.)).color(crate::theme::purple_alt()));
-            pane = pane.child(eyebrow);
-        }
         if self.height < 232. {
             pane = pane.pb(36.);
         } else {
+            if self.height >= 510. {
+                let h = if self.height < 520. || small { 74. } else { 112. };
+                pane = pane.child(crate::art::portrait(h, s.voice_ui.listening));
+            }
             pane = pane.child(
-                text(if s.voice_ui.listening { "Listening…" } else { "Tell me what to do." })
+                text(if s.voice_ui.listening { "Listening…" } else { "How can I help?" })
                     .key("home-heading")
-                    .font(inter_style(if small { 24. } else { 32. }, 600.))
+                    .font(inter_style(if self.height < 360. { 19. } else if small { 24. } else { 32. }, 680.))
                     .color(text_primary())
                     .truncate(),
             );
@@ -71,7 +59,7 @@ impl Layout {
                 } else if small {
                     format!("{shortcut} to speak")
                 } else {
-                    format!("Type a task or press {} to speak", shortcut.replace('+', " + "))
+                    format!("Press {} to speak", shortcut.replace('+', " + "))
                 };
                 let mut hint = row().key("home-hint").h(19.).gap(7.).items_center();
                 if s.voice_ui.listening {
@@ -93,9 +81,7 @@ impl Layout {
                         meter = meter.child(
                             el().size(4., 4.)
                                 .radius(2.)
-                                .fill(Color::srgb(
-                                    [0x8B5CF6, 0xA78BFA, 0x22D3EE, 0xA78BFA, 0x8B5CF6][i],
-                                ))
+                                .fill([accent(), crate::theme::purple_alt(), info_color(), crate::theme::purple_alt(), accent()][i])
                                 .scale(0.65 + 0.85 * amplitude)
                                 .scale_motion(rune::Spring::new(0.16, 0.)),
                         );
@@ -105,44 +91,13 @@ impl Layout {
                 pane = pane.child(hint.child(text(tip).font(inter_style(14., 430.).lh(19.)).color(text_muted()).truncate()));
             }
         }
-        let mut pane = pane.child(composer.max_w(680.));
-        if !self.compact && self.height > 390. && !s.voice_ui.listening {
-            let dot_color = |active: bool, color: Color| if active { color } else { text_dim().alpha(0.55) };
-            let state_pill = |label: &'static str, active: bool, color: Color| {
-                row()
-                    .px(10.)
-                    .py(5.)
-                    .gap(6.)
-                    .items_center()
-                    .radius(crate::theme::R_MD)
-                    .fill(if active { color.alpha(0.14) } else { bg_surface() })
-                    .border(1., if active { color.alpha(0.45) } else { border_subtle() })
-                    .child(el().size(6., 6.).radius(3.).fill(dot_color(active, color)))
-                    .child(text(label).font(inter_style(11.5, if active { 580. } else { 460. }))
-                        .color(if active { text_primary() } else { text_dim() }))
-            };
-            let is_listening = s.voice_ui.listening;
-            let is_running = s.live_status.running;
-            let is_idle = !is_listening && !is_running;
-            let strip = row()
-                .key("home-agent-states")
-                .gap(7.)
-                .flex_wrap()
-                .center()
-                .px(16.)
-                .child(state_pill("Idle", is_idle, text_muted()))
-                .child(state_pill("Listening", is_listening, accent()))
-                .child(state_pill("Thinking", is_running, crate::theme::purple_alt()))
-                .child(state_pill("Acting", is_running, info_color()))
-                .child(state_pill("Completed", s.runs.last().is_some_and(|r| r.success == Some(true)), success_color()));
-            pane = pane.child(strip);
-        }
-        if !self.compact && self.height > 370. && !s.voice_ui.listening {
-            let mut chips = row().key("home-suggestions").gap(8.).flex_wrap().center().px(16.);
+        let mut pane = pane.child(composer.max_w(650.).mt(if self.height >= 510. { 12. } else { 0. }));
+        if !self.compact && self.height > 570. && !s.voice_ui.listening {
+            let mut chips = col().key("home-suggestions").w_full().max_w(614.).gap(1.).px(10.);
             for (label, prompt) in [
                 ("Open Calculator", "Open Calculator"),
-                ("Open YouTube", "Open YouTube and find a Rust tutorial"),
-                ("Inspect screen", "What is on my screen right now?"),
+                ("Summarize this page", "Summarize the page on my screen in three short points."),
+                ("Explain what’s on my screen", "What is on my screen right now?"),
             ] {
                 let prompt = prompt.to_owned();
                 chips = chips.child(
@@ -151,15 +106,14 @@ impl Layout {
                         .role("button")
                         .label(label)
                         .px(12.)
-                        .py(6.)
-                        .radius(999.)
-                        .fill(bg_surface())
-                        .border(1., border_subtle())
+                        .w_full().h(37.).items_center().justify_between()
+                        .radius(9.)
                         .hover(bg_hover())
                         .on_press(move |s: &mut CompanionState| {
                             s.goal_edit = TextEdit::new(&prompt);
                         })
-                        .child(text(label).font(inter_style(12., 500.).lh(15.)).color(text_muted())),
+                        .child(text(label).font(inter_style(13., 530.).lh(18.)).color(crate::theme::text_secondary()))
+                        .child(icon(&ICON_NEXT,13.).color(text_muted())),
                 );
             }
             pane = pane.child(chips);

@@ -1,4 +1,4 @@
-//! Spoken or typed commands that control Opentalk itself, in English, Indonesian, Romanian and French.
+//! Spoken or typed commands that control Mochi itself, in English, Indonesian, Romanian and French.
 //!
 //! Only an utterance made up entirely of known commands and polite filler matches, so "stop
 //! listening to music" and "hide the notch and open YouTube" still go to the model.
@@ -81,9 +81,9 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(ShowNotch, &["buka"], &exact, "");
 
     add(OpenWindow, &["open", "show", "show me"],
-        &["opentalk", "open talk", "opentalk", "opentalk", "your window", "your settings", "the app window", "opentalk settings"], "");
+        &["mochi", "open talk", "opentalk", "your window", "your settings", "the app window", "mochi settings", "opentalk settings"], "");
     add(OpenWindow, &["buka", "tampilkan"],
-        &["opentalk", "open talk", "opentalk", "opentalk", "aplikasi opentalk", "jendela opentalk", "jendela aplikasi", "pengaturan opentalk"], "");
+        &["mochi", "open talk", "opentalk", "aplikasi mochi", "aplikasi opentalk", "jendela mochi", "jendela opentalk", "jendela aplikasi", "pengaturan mochi", "pengaturan opentalk"], "");
 
     // Romanian, without diacritics. "notch-ul" arrives here as "notch ul".
     let notch_ro: Vec<String> = ["notch", "noch", "nutch"].iter()
@@ -95,7 +95,7 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(HideNotch, &["ascunde", "inchide"], &notch_ro, "");
     add(ShowNotch, &["arata", "arata mi", "afiseaza"], &notch_ro, "");
     add(OpenWindow, &["deschide", "arata"],
-        &["opentalk", "open talk", "opentalk", "opentalk", "aplicatia opentalk", "fereastra opentalk", "setarile opentalk"], "");
+        &["mochi", "open talk", "opentalk", "aplicatia mochi", "aplicatia opentalk", "fereastra mochi", "fereastra opentalk", "setarile mochi", "setarile opentalk"], "");
     // French, without accents or apostrophes: "arrête d'écouter" arrives here as "arrete decouter".
     // "Coupe le micro" often means the one in a call, so that verb needs "ton".
     let notch_fr: Vec<String> = ["notch", "noch", "encoche"].iter()
@@ -109,7 +109,7 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(HideNotch, &["cache", "cacher", "masque", "masquer", "enleve", "enlever", "ferme", "fermer"], &notch_fr, "");
     add(ShowNotch, &["montre", "montrer", "affiche", "afficher", "remets", "remettre"], &notch_fr, "");
     add(OpenWindow, &["ouvre", "ouvrir", "montre", "affiche", "afficher"],
-        &["opentalk", "open talk", "opentalk", "opentalk", "ta fenetre", "tes parametres", "tes reglages", "la fenetre de opentalk"], "");
+        &["mochi", "open talk", "opentalk", "ta fenetre", "tes parametres", "tes reglages", "la fenetre de mochi", "la fenetre de opentalk"], "");
     add(HideOutput, &["hide", "dismiss", "close"], &[
         "output", "the output", "the notch output", "notch output", "the reply", "reply", "the answer",
     ], "");
@@ -126,7 +126,7 @@ const LEADING: &[&str] = &[
     "hey", "ok", "okay", "oh", "alright", "so", "now", "please", "just", "also", "and", "then",
     "can you", "could you", "would you", "will you", "you can", "you could", "go ahead and",
     "i want you to", "i need you to", "id like you to", "i would like you to", "i want the app to",
-    "ask the app to", "tell the app to", "have the app", "make the app", "opentalk", "open talk", "opentalk", "opentalk",
+    "ask the app to", "tell the app to", "have the app", "make the app", "mochi", "open talk", "opentalk",
     "oke", "eh", "tolong", "ayo", "coba", "dan", "lalu", "terus", "kemudian", "sekalian", "sekarang",
     "bisa", "bisakah", "kamu", "bisa kamu", "bisakah kamu", "kamu bisa", "saya mau kamu", "aku mau kamu",
     "minta aplikasinya", "suruh aplikasinya", "minta aplikasi", "suruh aplikasi",
@@ -232,6 +232,7 @@ mod tests {
             ("Unhide the nutch.", vec![ShowNotch]),
             ("Bring the notch back", vec![ShowNotch]),
             ("Show the notch again.", vec![ShowNotch]),
+            ("Open Mochi.", vec![OpenWindow]),
             ("Open Opentalk.", vec![OpenWindow]),
             ("Could you ask the app to stop listening and hide the notch?", vec![StopListening, HideNotch]),
             ("Stop listening and hide the note.", vec![StopListening, HideNotch]),
@@ -250,7 +251,7 @@ mod tests {
             ("Ascunde notch-ul, te rog.", vec![HideNotch]),
             ("Nu mai asculta și ascunde notch-ul", vec![StopListening, HideNotch]),
             ("Arată notch-ul din nou", vec![ShowNotch]),
-            ("Deschide Opentalk", vec![OpenWindow]),
+            ("Deschide Mochi", vec![OpenWindow]),
             ("Arrête d'écouter.", vec![StopListening]),
             ("Arrête de m’écouter, s'il te plaît", vec![StopListening]),
             ("N'écoute plus", vec![StopListening]),

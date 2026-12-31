@@ -41,7 +41,7 @@ use std::time::Duration;
 #[command(
     name = "opentalk",
     version,
-    about = "Opentalk: An open-source desktop AI agent for computer use"
+    about = "Mochi: An open-source desktop AI agent for computer use"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -56,7 +56,7 @@ enum Commands {
         #[arg(value_parser = ["toggle-mic", "lens", "stop"])]
         action: String,
     },
-    /// Launch floating Opentalk notch (starts minimized; pass `--show-window` to open the full window)
+    /// Launch floating Mochi notch (starts minimized; pass `--show-window` to open the full window)
     Gui {
         /// Open the full Companion window immediately on launch
         #[arg(long)]
@@ -172,7 +172,7 @@ enum Commands {
         #[arg(long, num_args = 0..=1, default_missing_value = "127.0.0.1:8787")]
         http: Option<String>,
     },
-    /// Register Opentalk MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
+    /// Register Mochi MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
     Connect {
         /// Target client: claude, codex, antigravity, cursor, opencode, or all
         #[arg(default_value = "all")]
@@ -378,9 +378,11 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Snap { out, tab } => {
+            if tab == "notch:white" { theme::set_palette(opentalk_core::ThemePalette::Washi); return notch::preview(&out); }
+            if tab == "notch:dark" { theme::set_palette(opentalk_core::ThemePalette::Aizome); return notch::preview(&out); }
             if tab == "notch" { return notch::preview(&out); }
             if tab == "annotations" { return opentalk_cursor::annotate::preview(&out); }
-            let t = match tab.to_ascii_lowercase().as_str() {
+            let t = match tab.split(':').next().unwrap_or_default().to_ascii_lowercase().as_str() {
                 "models" => companion::ActiveTab::Models,
                 "tests" => companion::ActiveTab::Tests,
                 _ => companion::ActiveTab::Timeline,
@@ -876,7 +878,7 @@ async fn run_cli_task(
     };
 
     println!(
-        "=== Opentalk Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
+        "=== Mochi Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
         cfg.provider.display_name(),
         cfg.model,
         cfg.reasoning_effort.label(),
@@ -1147,7 +1149,7 @@ async fn run_test_suite(
                 &harness,
                 &cfg,
                 "Sandbox Agent End-to-End",
-                "In the Opentalk Sandbox Target window, type 'Opentalk' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
+                "In the Mochi Sandbox Target window, type 'Mochi' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
                 TestMode::Sandbox,
             )
             .await,
@@ -1166,7 +1168,7 @@ async fn run_test_suite(
         );
     }
 
-    println!("\n=== Opentalk Test Suite Report ({}) ===", cfg.model);
+    println!("\n=== Mochi Test Suite Report ({}) ===", cfg.model);
     let mut all_ok = true;
     for r in &results {
         if !r.passed {

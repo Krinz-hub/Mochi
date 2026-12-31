@@ -341,7 +341,7 @@ impl PointerMotion {
             sample.pulse,
             sample.velocity,
             breathe,
-            &self.label,
+            Some(&self.label),
             self.style,
             self.accent,
             self.accent_alt,
@@ -361,7 +361,7 @@ fn run_overlay_loop(
     hub: SteeringHub,
     _human_override: bool,
 ) -> Result<()> {
-    let panel = Panel::new("OpentalkCursorOverlayClass", "Opentalk Cursor")?;
+    let panel = Panel::new("OpentalkCursorOverlayClass", "Mochi Cursor")?;
     let mut pointer = PointerMotion::default();
     let mut visible = false;
     let mut next_frame = Instant::now();
@@ -473,7 +473,7 @@ fn pointer_frame(
     pulse: f32,
     velocity: (f32, f32),
     breathe: f32,
-    raw_label: &str,
+    raw_label: Option<&str>,
     style: CursorStyle,
     accent: (u8, u8, u8),
     accent_alt: (u8, u8, u8),
@@ -487,28 +487,31 @@ fn pointer_frame(
     let mut paint = Paint::default();
     paint.anti_alias = true;
 
-    // Luminous themed halo ring around the click-through AI cursor.
-    let outer_r = if style == CursorStyle::Ring { 18. + 2.0 * breathe } else { 22. + 2.2 * breathe };
-    let outer_fill_a = (56. + 18. * breathe).clamp(24., 96.) as u8;
-    if let Some(outer) = PathBuilder::from_circle(x, y, outer_r) {
-        paint.set_color_rgba8(accent.0, accent.1, accent.2, outer_fill_a);
-        frame.fill_path(&outer, &paint, FillRule::Winding, base_scale, None);
-        paint.set_color_rgba8(accent_alt.0, accent_alt.1, accent_alt.2, 225);
-        frame.stroke_path(
-            &outer,
-            &paint,
-            &Stroke { width: if style == CursorStyle::Ring { 2.4 } else { 2.0 }, ..Default::default() },
-            base_scale,
-            None,
-        );
-    }
-    if let Some(inner) = PathBuilder::from_circle(x, y, 10.5) {
-        paint.set_color_rgba8(accent.0, accent.1, accent.2, 104);
-        frame.fill_path(&inner, &paint, FillRule::Winding, base_scale, None);
+    if style != CursorStyle::Mochi {
+        // Luminous themed halo ring around the click-through AI cursor.
+        let outer_r = if style == CursorStyle::Ring { 18. + 2.0 * breathe } else { 22. + 2.2 * breathe };
+        let outer_fill_a = (56. + 18. * breathe).clamp(24., 96.) as u8;
+        if let Some(outer) = PathBuilder::from_circle(x, y, outer_r) {
+            paint.set_color_rgba8(accent.0, accent.1, accent.2, outer_fill_a);
+            frame.fill_path(&outer, &paint, FillRule::Winding, base_scale, None);
+            paint.set_color_rgba8(accent_alt.0, accent_alt.1, accent_alt.2, 225);
+            frame.stroke_path(
+                &outer,
+                &paint,
+                &Stroke { width: if style == CursorStyle::Ring { 2.4 } else { 2.0 }, ..Default::default() },
+                base_scale,
+                None,
+            );
+        }
+        if let Some(inner) = PathBuilder::from_circle(x, y, 10.5) {
+            paint.set_color_rgba8(accent.0, accent.1, accent.2, 104);
+            frame.fill_path(&inner, &paint, FillRule::Winding, base_scale, None);
+        }
+
     }
 
     // Themed click ripple animation.
-    if pulse > 0. && pulse < 1. {
+    if raw_label.is_some() && pulse > 0. && pulse < 1. {
         let radius = 8. + 26. * (1. - (1. - pulse).powi(2));
         let circle = PathBuilder::from_circle(x, y, radius)?;
         let fade = (1. - pulse).powi(2);
@@ -540,6 +543,9 @@ fn pointer_frame(
     };
 
     match style {
+        CursorStyle::Mochi => {
+            draw_mochi(&mut frame, pose, accent, press.sin() > 0.48)?;
+        }
         CursorStyle::Rounded => {
             let path = rounded_polygon_path(&[
                 ((0.0, 0.0), 1.6),
@@ -597,7 +603,8 @@ fn pointer_frame(
         }
     }
 
-    // Sleek themed "Opentalk" / live-action pill badge below-right of the cursor tail.
+    let Some(raw_label) = raw_label else { return Some(frame); };
+    // Sleek themed "Mochi" / live-action pill badge below-right of the cursor tail.
     let font = crate::typography::inter(true);
     let fallback_label = opentalk_core::branding::APP_NAME;
     let badge_text = if raw_label.trim().is_empty() {
@@ -605,7 +612,7 @@ fn pointer_frame(
     } else {
         raw_label.trim().to_string()
     };
-    let bx = 54.0_f32;
+    let bx = if style == CursorStyle::Mochi { 70.0_f32 } else { 54.0_f32 };
     let by = 54.0_f32;
     let bh = 20.0_f32;
     let font_px = 10.2 * CURSOR_SCALE;
@@ -631,6 +638,102 @@ fn pointer_frame(
         );
     }
     Some(frame)
+}
+
+// One silhouette for the picker, moving overlay and press feedback. The
+// left ear begins at local (0,0), the pivot used by the live pointer.
+fn draw_mochi(frame: &mut Pixmap, pose: Transform, accent: (u8,u8,u8), blink: bool) -> Option<()> {
+    let mut pen = Paint::default();
+    pen.anti_alias = true;
+    let ink = (34, 30, 48);
+    let cream = (255, 249, 233);
+    let rose = (255, 151, 157);
+    let mut draw = |path: tiny_skia::Path, color: (u8,u8,u8), width: f32| {
+        pen.set_color_rgba8(color.0,color.1,color.2,255);
+        if width > 0. {
+            let stroke = Stroke { width, line_cap: tiny_skia::LineCap::Round,
+                line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+            frame.stroke_path(&path,&pen,&stroke,pose,None);
+        } else {
+            frame.fill_path(&path,&pen,FillRule::Winding,pose,None);
+        }
+    };
+    let mut head = PathBuilder::new();
+    head.move_to(0.,0.);
+    head.line_to(9.,4.9);
+    head.quad_to(12.,4.1,15.2,5.1);
+    head.line_to(22.5,1.6);
+    head.quad_to(23.5,1.3,23.4,2.6);
+    head.line_to(22.9,10.);
+    head.cubic_to(28.,18.4,21.,23.,12.,23.);
+    head.cubic_to(2.,23.,-3.,17.8,1.2,10.);
+    head.close();
+    let path = head.finish()?;
+    draw(path.clone(),cream,3.8);
+    draw(path.clone(),ink,2.4);
+    draw(path,cream,0.);
+    for (x,sign) in [(1.5,1.),(22.,-1.)] {
+        let mut ear = PathBuilder::new();
+        ear.move_to(x, if sign>0. {2.4} else {3.6});
+        ear.line_to(x+4.7*sign,6.);
+        ear.line_to(x+0.8*sign,9.);
+        ear.close();
+        draw(ear.finish()?,rose,0.);
+    }
+    for x in [7.,17.] {
+        if blink {
+            let mut lid=PathBuilder::new();
+            lid.move_to(x-1.65,13.8);
+            lid.quad_to(x,11.3,x+1.65,13.8);
+            draw(lid.finish()?,ink,1.45);
+        } else {
+            draw(PathBuilder::from_circle(x,13.,1.65)?,ink,0.);
+            draw(PathBuilder::from_circle(x-0.4,12.4,0.52)?,cream,0.);
+        }
+        let cheek = if x<12. {4.7} else {19.3};
+        let mut blush=PathBuilder::new();
+        blush.move_to(cheek-0.9,16.); blush.line_to(cheek+0.9,16.);
+        draw(blush.finish()?,rose,1.9);
+    }
+    let mut mouth=PathBuilder::new();
+    mouth.move_to(9.6,15.6);
+    mouth.quad_to(10.6,17.4,12.,15.4);
+    mouth.quad_to(13.4,17.4,14.4,15.6);
+    draw(mouth.finish()?,ink,1.15);
+    // A theme-colored bell, separated by a dark rim on light fur.
+    draw(PathBuilder::from_circle(12.,22.5,2.8)?,ink,0.);
+    draw(PathBuilder::from_circle(12.,22.5,1.95)?,accent,0.);
+    draw(PathBuilder::from_circle(11.6,21.9,0.55)?,cream,0.);
+    Some(())
+}
+
+/// Rasterize the real pointer with no activity label for settings thumbnails.
+pub fn cursor_sample(style: CursorStyle, theme: ThemePalette, pressed: bool) -> Option<Pixmap> {
+    let colors = theme.colors();
+    let img = pointer_frame(if pressed {0.19} else {0.}, (0.,0.),0., None,style,
+        PaletteColors::rgb(colors.accent),PaletteColors::rgb(colors.accent_alt),
+        PaletteColors::rgb(colors.contrast_ink))?;
+    let (left,side) = if style == CursorStyle::Mochi {(36.,33.)} else {(15.,50.)};
+    let origin = (left*CURSOR_SCALE) as i32;
+    let edge = (side*CURSOR_SCALE) as u32;
+    img.clone_rect(tiny_skia::IntRect::from_xywh(origin,origin,edge,edge)?)
+}
+
+#[test]
+fn mochi_keeps_the_hotspot_and_blinks_across_palettes() {
+    for theme in ThemePalette::ALL {
+        let open=cursor_sample(CursorStyle::Mochi,theme,false).unwrap();
+        let closed=cursor_sample(CursorStyle::Mochi,theme,true).unwrap();
+        let tip=(4.*CURSOR_SCALE) as u32;
+        for pic in [&open,&closed] {
+            assert!(pic.pixel(tip,tip).unwrap().alpha()>200);
+            assert_eq!(pic.pixel(0,0).unwrap().alpha(),0);
+        }
+        assert_ne!(open.data(),closed.data());
+    }
+    for style in CursorStyle::ALL {
+        assert_eq!(CursorStyle::from_index(style.to_index()),style);
+    }
 }
 
 fn rounded_polygon_path(verts: &[((f32, f32), f32)]) -> Option<tiny_skia::Path> {

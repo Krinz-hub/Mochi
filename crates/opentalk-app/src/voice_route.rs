@@ -118,7 +118,7 @@ mod tests {
         for text in [
             "Stop!",
             "Cancel",
-            "Hey Opentalk",
+            "Hey Mochi",
             "Go to workspace 2",
             "Can you open Firefox?",
             "Actually, use Chromium",

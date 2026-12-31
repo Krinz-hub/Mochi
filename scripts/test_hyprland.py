@@ -25,6 +25,11 @@ class Shortcuts(unittest.TestCase):
         self.assertTrue(lua.startswith("-- existing\n"))
         self.assertEqual(self.settings["hotkeys"]["other"], "Ctrl+F1")
 
+    def test_rebrand_preserves_registered_modifiers(self):
+        lua, keys = plan("", self.settings, [])
+        old = [managed(cmd, key, title.replace("Mochi", "Opentalk")) for _,cmd,key,_,title in ACTIONS]
+        self.assertEqual(plan(lua.replace("Mochi", "Opentalk"), self.settings, old), (lua, keys))
+
     def test_repeat_and_later_conflict(self):
         lua, keys = plan("", self.settings, [])
         own = [managed(command, key, label) for _, command, key, _, label in ACTIONS]
@@ -35,9 +40,9 @@ class Shortcuts(unittest.TestCase):
 
     def test_same_description_does_not_hide_unrelated_binding(self):
         lua, _ = plan("", self.settings, [])
-        own = managed("lens", "L", "Opentalk Lens")
+        own = managed("lens", "L", "Mochi Lens")
         for conflict in [
-            binding("L", 9, 46, description="Opentalk Lens", dispatcher="workspace", arg="2"),
+            binding("L", 9, 46, description="Mochi Lens", dispatcher="workspace", arg="2"),
             dict(own, dispatcher="exec", arg="another-program"),
             dict(own, dispatcher="pass"),
         ]:
@@ -49,7 +54,7 @@ class Shortcuts(unittest.TestCase):
                     self.assertEqual(plan(changed, self.settings, live), (changed, keys))
 
     def test_excludes_only_one_matching_binding_on_the_installed_chord(self):
-        own = managed("lens", "L", "Opentalk Lens")
+        own = managed("lens", "L", "Mochi Lens")
         lua, _ = plan("", self.settings, [])
         _, keys = plan(lua, self.settings, [own, own.copy()])
         self.assertEqual(keys["dive_lens"], "Super+Shift+L")
@@ -70,7 +75,7 @@ class Shortcuts(unittest.TestCase):
 
     def test_unmanaged_and_incomplete_blocks(self):
         with self.assertRaises(ValueError):
-            plan("", self.settings, [binding("L", 9, description="Opentalk Lens")])
+            plan("", self.settings, [binding("L", 9, description="Mochi Lens")])
         with self.assertRaises(ValueError):
             plan(BEGIN, self.settings, [])
 

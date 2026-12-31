@@ -3,7 +3,7 @@
 //!
 //! Replaces the legacy Win32 `MessageBoxW` with a custom borderless layered obsidian card
 //! (`tiny_skia` + bundled Inter typography) positioned cleanly below the Dynamic Notch:
-//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so Opentalk's own synthetic
+//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so Mochi's own synthetic
 //!   mouse/keyboard engine cannot click or type into it
 //! - Listens to live local speech via `VoiceEngine::set_confirm_intercept(true)` so saying
 //!   **"Yes" / "Allow" / "Go ahead"** approves, **"No" / "Cancel" / "Stop"** denies, and
@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 #[cfg(windows)]
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
 #[cfg(windows)]
 use windows::core::w;
 #[cfg(windows)]
@@ -334,10 +334,10 @@ pub fn render_confirm_card_pixmap(
 
     // Obsidian monotone card body + crisp hairline border (no glow, no harsh warning colors)
     if let Some(body) = rounded_rect(1.0, 1.0, lw - 2.0, lh - 2.0, 16.0) {
-        paint.set_color(Color::from_rgba8(11, 11, 13, 248));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().bg, 248));
         pm.fill_path(&body, &paint, FillRule::Winding, tr, None);
 
-        paint.set_color(Color::from_rgba8(42, 42, 48, 255));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, 255));
         let stroke = Stroke {
             width: 1.0,
             line_cap: LineCap::Round,
@@ -362,7 +362,7 @@ pub fn render_confirm_card_pixmap(
     shield.line_to(sx - 5.5, sy - 4.2);
     shield.close();
     if let Some(p) = shield.finish() {
-        paint.set_color(Color::from_rgba8(228, 228, 232, 230));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_primary, 230));
         let st = Stroke { width: 1.35, line_join: LineJoin::Round, ..Stroke::default() };
         pm.stroke_path(&p, &paint, &st, tr, None);
     }
@@ -376,7 +376,7 @@ pub fn render_confirm_card_pixmap(
             14.0 * scale,
             (38.0 * scale).round() as i32,
             (29.5 * scale).round() as i32,
-            (244, 244, 246),
+            crate::theme::rgb(crate::theme::palette().colors().text_primary),
         );
     }
 
@@ -391,9 +391,9 @@ pub fn render_confirm_card_pixmap(
     let hint_w = (measure_text(&hint_text, 10.5 * scale, font_reg) / scale + 16.0).min(196.0);
     let hint_x = lw - 16.0 - hint_w;
     if let Some(pill) = rounded_rect(hint_x, 14.0, hint_w, 21.0, 10.5) {
-        paint.set_color(Color::from_rgba8(24, 24, 28, 255));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().surface_2, 255));
         pm.fill_path(&pill, &paint, FillRule::Winding, tr, None);
-        paint.set_color(Color::from_rgba8(48, 48, 56, 255));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, 255));
         pm.stroke_path(&pill, &paint, &Stroke { width: 0.9, ..Stroke::default() }, tr, None);
     }
     if let Some(fr) = font_reg {
@@ -404,12 +404,12 @@ pub fn render_confirm_card_pixmap(
             10.5 * scale,
             ((hint_x + 8.0) * scale).round() as i32,
             (28.0 * scale).round() as i32,
-            if voice_listening { (212, 212, 220) } else { (148, 148, 158) },
+            if voice_listening { crate::theme::rgb(crate::theme::palette().colors().text_secondary) } else { crate::theme::rgb(crate::theme::palette().colors().text_muted) },
         );
     }
 
     // Subtle divider line
-    paint.set_color(Color::from_rgba8(32, 32, 38, 255));
+    paint.set_color(crate::theme::paint(crate::theme::palette().colors().hover, 255));
     if let Some(div) = rounded_rect(16.0, 44.0, lw - 32.0, 1.0, 0.5) {
         pm.fill_path(&div, &paint, FillRule::Winding, tr, None);
     }
@@ -436,7 +436,7 @@ pub fn render_confirm_card_pixmap(
             13.2 * scale,
             (18.0 * scale).round() as i32,
             (69.0 * scale).round() as i32,
-            (238, 238, 242),
+            crate::theme::rgb(crate::theme::palette().colors().text_primary),
         );
     }
     if let Some(fr) = font_reg {
@@ -447,7 +447,7 @@ pub fn render_confirm_card_pixmap(
             11.6 * scale,
             (18.0 * scale).round() as i32,
             (91.0 * scale).round() as i32,
-            (146, 146, 156),
+            crate::theme::rgb(crate::theme::palette().colors().text_muted),
         );
     }
 
@@ -457,13 +457,13 @@ pub fn render_confirm_card_pixmap(
     // Bypass all (muted ghost pill)
     if let Some(p) = rounded_rect(bypass_r.0, bypass_r.1, bypass_r.2, bypass_r.3, 9.0) {
         let bg = if hover == HitBtn::BypassAll {
-            Color::from_rgba8(34, 34, 40, 255)
+            crate::theme::paint(crate::theme::palette().colors().hover, 255)
         } else {
-            Color::from_rgba8(20, 20, 24, 255)
+            crate::theme::paint(crate::theme::palette().colors().surface_2, 255)
         };
         paint.set_color(bg);
         pm.fill_path(&p, &paint, FillRule::Winding, tr, None);
-        paint.set_color(Color::from_rgba8(44, 44, 52, 255));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, 255));
         pm.stroke_path(&p, &paint, &Stroke { width: 1.0, ..Stroke::default() }, tr, None);
     }
     if let Some(fr) = font_reg {
@@ -476,20 +476,20 @@ pub fn render_confirm_card_pixmap(
             11.5 * scale,
             ((bypass_r.0 + (bypass_r.2 - tw) * 0.5) * scale).round() as i32,
             ((bypass_r.1 + 19.0) * scale).round() as i32,
-            if hover == HitBtn::BypassAll { (236, 236, 240) } else { (152, 152, 162) },
+            if hover == HitBtn::BypassAll { crate::theme::rgb(crate::theme::palette().colors().text_primary) } else { crate::theme::rgb(crate::theme::palette().colors().text_muted) },
         );
     }
 
     // Deny (monochrome secondary dark pill)
     if let Some(p) = rounded_rect(deny_r.0, deny_r.1, deny_r.2, deny_r.3, 9.0) {
         let bg = if hover == HitBtn::Deny {
-            Color::from_rgba8(46, 46, 54, 255)
+            crate::theme::paint(crate::theme::palette().colors().border_strong, 255)
         } else {
-            Color::from_rgba8(28, 28, 34, 255)
+            crate::theme::paint(crate::theme::palette().colors().surface_2, 255)
         };
         paint.set_color(bg);
         pm.fill_path(&p, &paint, FillRule::Winding, tr, None);
-        paint.set_color(Color::from_rgba8(64, 64, 74, 255));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, 255));
         pm.stroke_path(&p, &paint, &Stroke { width: 1.0, ..Stroke::default() }, tr, None);
     }
     if let Some(fb) = font_bold {
@@ -502,16 +502,16 @@ pub fn render_confirm_card_pixmap(
             12.0 * scale,
             ((deny_r.0 + (deny_r.2 - tw) * 0.5) * scale).round() as i32,
             ((deny_r.1 + 19.5) * scale).round() as i32,
-            (236, 236, 240),
+            crate::theme::rgb(crate::theme::palette().colors().text_primary),
         );
     }
 
     // Allow (high-contrast monochrome white pill with obsidian text)
     if let Some(p) = rounded_rect(allow_r.0, allow_r.1, allow_r.2, allow_r.3, 9.0) {
         let bg = if hover == HitBtn::Allow {
-            Color::from_rgba8(255, 255, 255, 255)
+            crate::theme::paint(crate::theme::palette().colors().accent_alt, 255)
         } else {
-            Color::from_rgba8(236, 236, 240, 255)
+            crate::theme::paint(crate::theme::palette().colors().accent, 255)
         };
         paint.set_color(bg);
         pm.fill_path(&p, &paint, FillRule::Winding, tr, None);
@@ -526,7 +526,7 @@ pub fn render_confirm_card_pixmap(
             12.0 * scale,
             ((allow_r.0 + (allow_r.2 - tw) * 0.5) * scale).round() as i32,
             ((allow_r.1 + 19.5) * scale).round() as i32,
-            (11, 11, 13),
+            crate::theme::rgb(crate::theme::palette().colors().contrast_ink),
         );
     }
 
@@ -760,7 +760,7 @@ fn confirm_script(req: &ConfirmRequest) -> String {
         .replace('"', "\\\"")
         .replace('\n', "\\n");
     format!(
-        "button returned of (display dialog \"{body}\" with title \"Opentalk — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Deny\" cancel button \"Deny\")"
+        "button returned of (display dialog \"{body}\" with title \"Mochi — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Deny\" cancel button \"Deny\")"
     )
 }
 
@@ -837,7 +837,7 @@ pub fn request_human_confirmation_live(
         let hwnd = match CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name,
-            w!("Opentalk — Confirm"),
+            w!("Mochi — Confirm"),
             WS_POPUP,
             0,
             0,
@@ -1055,8 +1055,8 @@ pub fn request_human_confirmation_live(
 import gi, sys
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
-dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text="Opentalk — Confirm")
-dialog.set_title("Opentalk — Confirm")
+dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text="Mochi — Confirm")
+dialog.set_title("Mochi — Confirm")
 dialog.format_secondary_text(sys.stdin.read())
 dialog.add_button("Bypass all", 12)
 dialog.add_button("Deny", 10)

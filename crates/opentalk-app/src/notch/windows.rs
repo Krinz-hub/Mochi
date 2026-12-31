@@ -164,7 +164,7 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name,
-            w!("Opentalk Dynamic Notch"),
+            w!("Mochi Dynamic Notch"),
             WS_POPUP,
             init_x,
             top,
@@ -255,7 +255,7 @@ fn add_tray_icon(hwnd: HWND) {
             .unwrap_or_default(),
             ..Default::default()
         };
-        let tip = "Opentalk · Click to toggle the mic · Right-click to open or quit";
+        let tip = "Mochi · Click to toggle the mic · Right-click to open or quit";
         for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16()) {
             *dst = src;
         }
@@ -276,9 +276,9 @@ fn pick_tray_command(hwnd: HWND) -> Option<TrayCommand> {
         let Ok(menu) = CreatePopupMenu() else {
             return Some(TrayCommand::Open);
         };
-        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Open.id(), w!("Opentalk"));
+        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Open.id(), w!("Mochi"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Quit.id(), w!("Quit Opentalk"));
+        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Quit.id(), w!("Quit Mochi"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         // Windows only dismisses a tray menu on an outside click if its owner is in the foreground.
@@ -827,7 +827,7 @@ fn hidden_notch_window_stays_alive_and_can_be_shown_again() {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE,
             w!("STATIC"),
-            w!("Opentalk visibility test"),
+            w!("Mochi visibility test"),
             WS_POPUP,
             0,
             0,

@@ -185,14 +185,14 @@ impl UserEvolutionStore {
         }
 
         // 2. Track preferred answer style from explicit cues.
-        if let Some(style) = detect_style_preference(goal_trim) {
+        if let Some(style) = extract_explicit_rule(goal_trim).and_then(|_| detect_style_preference(goal_trim)) {
             self.preferred_style = style.to_string();
         }
 
         // 3. Track most-used real apps (excluding self-overlay names).
         if let Some(app) = app_name.map(str::trim).filter(|a| !a.is_empty()) {
             let low = app.to_ascii_lowercase();
-            if !low.contains("opentalk") && !low.contains("opentalk") && !low.contains("opentalk") {
+            if !low.contains("opentalk") && !low.contains("mochi") {
                 let clean = sanitize_note_line(app);
                 if !clean.is_empty() {
                     let count = self.top_apps.entry(clean).or_insert(0);
@@ -285,6 +285,39 @@ impl UserEvolutionStore {
             self.custom_rules.len(),
             self.lessons.len(),
         )
+    }
+
+    /// Presentation only. No inferred mood, transcript or cue is added to the profile.
+    pub fn reply_guidance(&self, goal: &str, previous: Option<&str>) -> Option<String> {
+        if !self.enabled { return None; }
+        let goal = goal.trim();
+        let low = goal.to_lowercase().replace('’', "'");
+        let starts = |phrases: &[&str]| phrases.iter().any(|p|
+            low.strip_prefix(p).is_some_and(|tail| tail.is_empty() ||
+                tail.starts_with(|ch: char| ch.is_whitespace() || ",.!?:-".contains(ch))));
+        if starts(&["translate", "type", "send", "quote", "write", "search", "summarize", "analyze", "rewrite"])
+            || low.starts_with(['"', '“', '‘', '\'', '`']) { return None; }
+        let mut tips = Vec::new();
+        if starts(&["i'm frustrated","i am frustrated","this is annoying","still not working",
+            "that didn't work","you got it wrong","not again","phir se galat","abhi bhi nahi hua","फिर गलत"]) {
+            tips.push("Acknowledge the setback briefly. Describe the blocker and the next useful check without blame.");
+        } else if starts(&["i'm confused","i am confused","i don't understand","samajh nahi aaya",
+            "samajh nhi aya","समझ नहीं आया","मुझे समझ नहीं आया"]) {
+            tips.push("Use plain language and one concrete example. Explain one step at a time.");
+        } else if starts(&["urgent","asap","jaldi","जल्दी","i'm in a hurry"]) {
+            tips.push("Lead with the answer or current blocker. Keep the update brief.");
+        } else if starts(&["thanks","thank you","perfect","great","धन्यवाद","shukriya"]) {
+            tips.push("Acknowledge briefly and warmly. Avoid repeating the full recap.");
+        }
+        if previous.is_some_and(|last| !goal.is_empty() && last.trim().eq_ignore_ascii_case(goal)) {
+            tips.push("The request repeats the previous turn. Explain what has changed and distinguish completed work from anything still pending. Repetition is not extra authorization.");
+        }
+        match detect_style_preference(&low) {
+            Some("concise") => tips.push("For this reply use the requested short format."),
+            Some("detailed") => tips.push("For this reply give the requested detail."),
+            _ => {}
+        }
+        (!tips.is_empty()).then(|| format!("Reply wording only. Follow the current request over saved style. Never change actions, verification or consent based on these cues. {}", tips.join(" ")))
     }
 
     /// Compact sanitized context injected into the agent prompt so future answers adapt to this user.
@@ -393,6 +426,9 @@ fn detect_style_preference(text: &str) -> Option<&'static str> {
     }
     if [
         "be brief",
+        "short mein",
+        "short me bata",
+        "just the answer",
         "short answer",
         "keep it short",
         "concise",
@@ -529,5 +565,36 @@ mod tests {
         let loaded = UserEvolutionStore::load_from(&path);
         assert_eq!(loaded, store);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+    #[test]
+    fn one_turn_style_does_not_overwrite_explicit_preference() {
+        let mut p = UserEvolutionStore::default();
+        p.record_task("Always explain in detail",None,true,"");
+        p.record_task("Keep it short",None,true,"");
+        assert_eq!(p.preferred_style,"detailed");
+        assert!(p.reply_guidance("keep it short",None).unwrap().contains("short format"));
+        assert!(p.reply_guidance("Open Notes",None).is_none());
+    }
+    #[test]
+    fn cues_are_local_transient_and_optional() {
+        let mut p = UserEvolutionStore::default();
+        let before = p.clone();
+        for (cue, hint) in [("I'm frustrated, try again","setback"),("samajh nahi aaya","example"),
+            ("जल्दी बताओ","brief"),("Thanks!","warmly"),("मुझे समझ नहीं आया","example")] {
+            let msg = p.reply_guidance(cue,None).unwrap();
+            assert!(msg.contains(hint) && !msg.contains(cue));
+        }
+        assert_eq!(before,p);
+        for neutral in ["translate I'm frustrated","write a detailed email","greatest hits","open notes","“I'm confused”"] {
+            assert!(p.reply_guidance(neutral,None).is_none());
+        }
+        assert!(p.reply_guidance("Open Notes",Some("open notes")).unwrap().contains("repeats"));
+        p.enabled = false;
+        assert!(p.reply_guidance("Urgent",Some("Urgent")).is_none());
     }
 }

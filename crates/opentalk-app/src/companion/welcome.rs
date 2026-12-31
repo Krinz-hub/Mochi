@@ -77,113 +77,16 @@ pub(super) fn speech_options(s: &CompanionState, k: &Kit, id: &'static str, comp
     choices
 }
 
-fn showcase_card(
-    step: &'static str,
-    glyph: &'static Icon,
-    title: &'static str,
-    detail: &'static str,
-    small: bool,
-    fade: f32,
-) -> El {
-    col()
-        .w(if small { 290. } else { 238. })
-        .min_h(if small { 116. } else { 132. })
-        .px(15.)
-        .py(13.)
-        .gap(8.)
-        .radius(12.)
-        .fill(bg_surface())
-        .border(1., border_subtle())
-        .opacity(fade)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    row()
-                        .size(30., 30.)
-                        .radius(8.)
-                        .center()
-                        .fill(accent().alpha(0.14))
-                        .border(1., accent().alpha(0.28))
-                        .child(icon(glyph, 16.).color(crate::theme::purple_alt())),
-                )
-                .child(
-                    text(step)
-                        .font(inter_style(11., 600.).lh(14.))
-                        .color(text_dim()),
-                ),
-        )
-        .child(
-            text(title)
-                .font(inter_style(13.5, 600.).lh(18.))
-                .color(text_primary()),
-        )
-        .child(
-            text(detail)
-                .w_full()
-                .wrap()
-                .font(inter_style(12., 420.).lh(17.))
-                .color(text_muted()),
-        )
-}
-
 fn setup_showcase(small: bool, fade: f32) -> El {
-    let cards = if small { col().items_center() } else { row().justify_center() }.gap(10.);
-    if cfg!(target_os = "macos") {
-        cards
-            .child(showcase_card(
-                "STEP 1",
-                &ICON_SHIELD,
-                "Grant macOS access",
-                "Allow Screen Recording, Accessibility & Mic so Opentalk can see and act safely.",
-                small,
-                fade,
-            ))
-            .child(showcase_card(
-                "STEP 2",
-                &ICON_MIC,
-                "On-device voice",
-                "Pick Hindi, English, or auto language with fast local transcription.",
-                small,
-                fade,
-            ))
-            .child(showcase_card(
-                "STEP 3",
-                &ICON_BOLT,
-                "Floating notch",
-                "Connect your AI editor in one click. Launch straight to the notch next time.",
-                small,
-                fade,
-            ))
-    } else {
-        cards
-            .child(showcase_card(
-                "STEP 1",
-                &ICON_MIC,
-                "On-device voice",
-                "Pick a local speech model or continue cleanly with typed tasks.",
-                small,
-                fade,
-            ))
-            .child(showcase_card(
-                "STEP 2",
-                &ICON_CURSOR,
-                "Visible AI cursor",
-                "Watch Opentalk move, click, and validate steps on screen like a human.",
-                small,
-                fade,
-            ))
-            .child(showcase_card(
-                "STEP 3",
-                &ICON_BOLT,
-                "One-click connect",
-                "Link your AI editor once and run everything from the floating notch.",
-                small,
-                fade,
-            ))
+    let mut list = col().w_full().max_w(if small { 320. } else { 392. }).gap(2.).opacity(fade);
+    for (glyph, title) in cfg!(target_os="macos").then_some((&ICON_SHIELD, "Choose what Mochi can access"))
+        .into_iter().chain([(&ICON_MIC, "Set up voice or use the keyboard"), (&ICON_BOLT, "Connect your AI account")]) {
+        list = list.child(row().w_full().items_center().h(42.).gap(14.).px(12.)
+            .border_sides([0.,0.,1.,0.],border_subtle())
+            .child(icon(glyph,17.).color(accent()))
+            .child(text(title).font(inter_style(13.,520.)).color(text_primary()).truncate()));
     }
+    list
 }
 
 #[cfg(target_os = "macos")]
@@ -224,7 +127,7 @@ fn permission_step_card(
         Access::NotAsked => "Click Allow below to show the macOS prompt.",
         Access::Off => {
             if bundled {
-                "System Settings → Privacy & Security → toggle Opentalk ON"
+                "System Settings → Privacy & Security → toggle Mochi ON"
             } else {
                 "System Settings → Privacy & Security → toggle your terminal ON"
             }
@@ -381,17 +284,14 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
     match page {
         0 => {
             let t = s.intro_seconds;
-            let light = 1. - (1. - (t / 1.25).clamp(0., 1.)).powi(4);
-            let write = ((t - 0.16) / 1.18).clamp(0., 1.);
-            let fade = ((t - 0.84) / 0.52).clamp(0., 1.);
+            let fade = (t / 0.38).clamp(0., 1.);
             center = center
-                .child(crate::art::light(content_width.min(620.), light))
-                .child(crate::art::signature(write))
-                .child(text(opentalk_core::branding::APP_NAME)
+                .child(crate::art::portrait(if small { 92. } else { 130. }, false))
+                .child(text("Meet Mochi")
                     .font(inter_style(if small { 38. } else { 48. }, 650.).lh(56.))
                     .color(text_primary())
                     .opacity(fade))
-                .child(note(&format!("{} · Developed by {}", opentalk_core::branding::APP_TAGLINE, opentalk_core::branding::DEVELOPER)).opacity(fade))
+                .child(note(opentalk_core::branding::APP_TAGLINE).opacity(fade))
                 .child(el().h(2.))
                 .child(setup_showcase(small, fade))
                 .child(el().h(4.))
@@ -421,8 +321,8 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
             center = center
                 .px(20.)
                 .gap(11.)
-                .child(heading("Quick macOS setup"))
-                .child(note("Flip each switch on when prompted. Status updates automatically."))
+                .child(heading("Choose what Mochi can access"))
+                .child(note("Allow screen and control access to run tasks. Voice is optional."))
                 .child(
                     row()
                         .gap(10.)
@@ -438,7 +338,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
                 .child(permission_step_card("2", &ICON_CURSOR, &settings::permissions::ACCESSIBILITY, p.accessibility, p.bundled, k, small))
                 .child(permission_step_card("3", &ICON_MIC, &settings::permissions::MICROPHONE, p.microphone, p.bundled, k, small))
                 .child(
-                    text("Note: macOS applies Screen Recording changes after restarting Opentalk once.")
+                    text("Note: macOS applies Screen Recording changes after restarting Mochi once.")
                         .w(content_width.min(620.))
                         .wrap()
                         .align(rune::Align::Center)
@@ -469,7 +369,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
         }
         VOICE_PAGE => {
             center = center
-                .child(crate::art::light(content_width.min(470.), 1.))
+                .child(crate::art::portrait(72., true))
                 .child(heading("Set up voice input"))
                 .child(note("Choose a language for local transcription. You can also continue with text."))
                 .child(note("Your chosen model receives commands and screen context."))
@@ -496,7 +396,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
                 .child(heading("You’re in control."))
                 .child(note(&format!("{} toggles the microphone. {} ends the task.", s.cfg_snapshot.hotkeys.toggle_notch,
                     if s.cfg_snapshot.hide_notch { "Esc" } else { "Stop on the notch" })))
-                .child(note("After setup, Opentalk launches silently to the floating notch."))
+                .child(note("After setup, Mochi launches silently to the floating notch."))
                 .child(el().h(10.))
                 .child(note(&format!("{}  ·  {}", s.cfg_snapshot.model_pill_label(),
                     match selected {
@@ -511,7 +411,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
                 .child(row().w_full().flex_wrap().gap(12.).center()
                     .child(Button::new("Choose model").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(true)).build(k).key("choose-model"))
-                    .child(Button::new("Open Opentalk").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
+                    .child(Button::new("Open Mochi").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(false)).build(k).key("finish")));
         }
     }
@@ -634,7 +534,7 @@ pub(super) fn speech_model_banner(s: &CompanionState, k: &Kit) -> Option<El> {
 pub(super) fn startup_notice(provider: &ProviderKind, (width, height): (f32, f32)) -> El {
     let compact = height < 440. || width < 340.;
     let inset = if compact { 10. } else { 18. };
-    let title = format!("Starting {} CLI", provider.short_name());
+    let title = format!("Connecting to {}", provider.short_name());
     let mut copy = col().grow(1.).shrink().min_w(0.).gap(2.)
         .child(text(title.clone()).truncate().font(inter_style(13.5, 560.).lh(18.)).color(text_primary()));
     if !compact {

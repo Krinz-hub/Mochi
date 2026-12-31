@@ -534,7 +534,7 @@ async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid
         send_rpc(&mut stdin, 1, "initialize", json!({
             "protocolVersion": 1,
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-            "clientInfo": { "name": "Opentalk", "title": "Opentalk", "version": "5.0.0" }
+            "clientInfo": { "name": "Mochi", "title": "Mochi", "version": env!("CARGO_PKG_VERSION") }
         })).await?;
         let _ = read_rpc_response(&mut lines, 1).await?;
 
@@ -563,7 +563,7 @@ async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid
 /// Parses ACP `session/new` into clean base model families (e.g. `gemini-helium` -> `"Gemini Helium"`)
 /// paired with their exact supported reasoning effort levels (no duplicate `-low`/`-high` model entries!).
 /// Reads the user's configured / favorite / recently-used OpenCode models from
-/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so Opentalk
+/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so Mochi
 /// starts on the same model the user actually uses in OpenCode instead of anonymous free-tier
 /// defaults that hit `provider.free-limit`.
 pub fn read_opencode_preferred_models() -> Vec<String> {

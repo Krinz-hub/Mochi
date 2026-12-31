@@ -40,9 +40,9 @@ fn spoken_controls_loopback() -> Result<()> {
     let mut vad =
         VadEngine::load_or_fallback(Path::new(&cfg.vad_model_path), cfg.vad_silence_ms, 32);
     for (phrase, playback, silence, wake, dismiss, task) in [
-        ("Hey Opentalk!", false, false, true, false, false),
+        ("Hey Mochi!", false, false, true, false, false),
         (
-            "Hey Opentalk, what does this mean?",
+            "Hey Mochi, what does this mean?",
             false,
             false,
             true,
@@ -55,7 +55,7 @@ fn spoken_controls_loopback() -> Result<()> {
         ("Shush!", true, true, false, false, false),
         ("Josh.", true, false, false, false, false),
         (
-            "Hey Opentalk, what does this mean?",
+            "Hey Mochi, what does this mean?",
             true,
             false,
             false,

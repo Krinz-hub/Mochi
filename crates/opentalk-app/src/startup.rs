@@ -1,5 +1,5 @@
 //! Per-user login startup registration (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows).
-//! Launches Opentalk silently into the tray with the Dynamic Notch active (`opentalk gui --background`).
+//! Launches Mochi silently into the tray with the Dynamic Notch active (`opentalk gui --background`).
 
 use anyhow::Result;
 #[cfg(windows)]
@@ -23,13 +23,13 @@ fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Formats the quoted Registry command line launching Opentalk in background tray + notch mode.
+/// Formats the quoted Registry command line launching Mochi in background tray + notch mode.
 #[allow(dead_code)]
 pub fn startup_command(exe: &Path) -> String {
     format!("\"{}\" gui --background", exe.display())
 }
 
-/// Enables or disables starting Opentalk automatically when the current user signs in.
+/// Enables or disables starting Mochi automatically when the current user signs in.
 #[cfg(target_os = "macos")]
 pub fn set_launch_at_startup(_enabled: bool) -> Result<()> {
     Ok(())
@@ -41,7 +41,7 @@ pub fn is_launch_at_startup_enabled() -> bool {
     false
 }
 
-/// Enables or disables starting Opentalk automatically when the current Windows user signs in.
+/// Enables or disables starting Mochi automatically when the current Windows user signs in.
 #[cfg(windows)]
 pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
     let subkey = wide_null(RUN_SUBKEY);
@@ -88,7 +88,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
     result
 }
 
-/// Returns `true` when `HKCU\...\Run\Opentalk` is currently present.
+/// Returns `true` when `HKCU\...\Run\Mochi` is currently present.
 #[cfg(windows)]
 #[allow(dead_code)]
 pub fn is_launch_at_startup_enabled() -> bool {
@@ -159,7 +159,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
         std::fs::write(
             path,
             format!(
-                "[Desktop Entry]\nType=Application\nName=Opentalk\nExec=\"{}\" gui --background\n",
+                "[Desktop Entry]\nType=Application\nName=Mochi\nExec=\"{}\" gui --background\n",
                 exe.replace('%', "%%")
             ),
         )?;

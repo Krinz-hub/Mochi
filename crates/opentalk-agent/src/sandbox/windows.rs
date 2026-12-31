@@ -145,7 +145,7 @@ fn create_sandbox_window() -> Result<HWND> {
         let hwnd = CreateWindowExW(
             Default::default(),
             class_name,
-            w!("Opentalk Sandbox Target"),
+            w!("Mochi Sandbox Target"),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             180,
             180,

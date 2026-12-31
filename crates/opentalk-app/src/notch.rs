@@ -282,24 +282,6 @@ fn state_slot() -> &'static Arc<parking_lot::Mutex<Option<NotchWindowState>>> {
     NOTCH_STATE.get_or_init(|| Arc::new(parking_lot::Mutex::new(None)))
 }
 
-fn opentalk_logo_pixmap() -> &'static Pixmap {
-    static LOGO: OnceLock<Pixmap> = OnceLock::new();
-    LOGO.get_or_init(|| {
-        let raw = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"));
-        let mut pix = Pixmap::new(256, 256).expect("256x256 logo pixmap");
-        let dst = pix.data_mut();
-        // Convert straight RGBA (from build.rs) -> premultiplied RGBA (required by tiny_skia!)
-        for (s, d) in raw.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
-            let a = s[3] as u16;
-            d[0] = ((s[0] as u16 * a + 127) / 255) as u8;
-            d[1] = ((s[1] as u16 * a + 127) / 255) as u8;
-            d[2] = ((s[2] as u16 * a + 127) / 255) as u8;
-            d[3] = s[3];
-        }
-        pix
-    })
-}
-
 /// Spawns the native MacBook Pro–style Dynamic Notch overlay on a dedicated UI thread.
 /// Uses zero idle CPU/GPU when collapsed and idle.
 pub fn spawn_dynamic_notch(shared: Arc<NotchShared>) -> Result<()> {
@@ -1272,8 +1254,8 @@ fn arc_path(cx: f32, cy: f32, r: f32, start_rad: f32, sweep_rad: f32, segments: 
 
 fn draw_mic(frame: &mut Pixmap, x: f32, y: f32, scale: f32, alpha: u8, on: bool) {
     let mut paint = Paint::default();
-    let shade = if on { 222 } else { 155 };
-    paint.set_color(Color::from_rgba8(shade, shade, shade, alpha));
+    let c = crate::theme::palette().colors();
+    paint.set_color(crate::theme::paint(if on { c.text_primary } else { c.text_muted }, alpha));
     let tr = Transform::from_scale(scale, scale);
     if let Some(body) = rounded_rect(x - 2.3, y - 7., 4.6, 8.5, 2.3) {
         frame.fill_path(&body, &paint, FillRule::Winding, tr, None);
@@ -1335,21 +1317,21 @@ fn paint_compact_notch(
     if !rows.typing_active && rows.draft.is_empty() {
         match phase {
         CompactPhase::StartingCli => {
-            // Opentalk sky-blue variable-arc boot ring (`keyframe::EaseInOutCubic`)
-            paint.set_color(Color::from_rgba8(42, 52, 68, (190.0 * alpha_f) as u8));
+            // Mochi sky-blue variable-arc boot ring (`keyframe::EaseInOutCubic`)
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, (190.0 * alpha_f) as u8));
             if let Some(track) = PathBuilder::from_circle(gcx, cy, 6.2) {
                 frame.stroke_path(&track, &paint, &round_stroke(1.6), transform, None);
             }
             let cycle = (sec * 0.78).rem_euclid(1.0);
             let rot = sec * 1.15 * std::f32::consts::TAU;
             let sweep = ease(EaseInOutCubic, 0.75, 4.1, kf_ping_pong(cycle));
-            paint.set_color(Color::from_rgba8(99, 211, 251, alpha));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().accent, alpha));
             if let Some(arc) = arc_path(gcx, cy, 6.2, rot, sweep, 18) {
                 frame.stroke_path(&arc, &paint, &round_stroke(1.8), transform, None);
             }
         }
         CompactPhase::Speaking => {
-            // Opentalk 4-bar symmetric voice waveform (`Width="1.5"`, `CornerRadius="0.75"`, `Spacing="2.5"`)
+            // Mochi 4-bar symmetric voice waveform (`Width="1.5"`, `CornerRadius="0.75"`, `Spacing="2.5"`)
             let n = 4usize;
             for i in 0..n {
                 let u = i as f32 / (n - 1) as f32;
@@ -1362,9 +1344,7 @@ fn paint_compact_notch(
                 let bx = gx0 + 7.0 + i as f32 * 4.0;
                 let by = cy - bh * 0.5;
                 let k = (level * bell).clamp(0.0, 1.0);
-                let r = (99.0 + 56.0 * k) as u8;
-                let g = (211.0 + 16.0 * k) as u8;
-                let b = (251.0) as u8;
+                let (r,g,b) = crate::theme::spectrum(k);
                 paint.set_color(Color::from_rgba8(r, g, b, alpha));
                 if let Some(bar) = rounded_rect(bx, by, 1.5, bh, 0.75) {
                     frame.fill_path(&bar, &paint, FillRule::Winding, transform, None);
@@ -1372,32 +1352,31 @@ fn paint_compact_notch(
             }
         }
         CompactPhase::Listening => {
-            // Opentalk sky-blue breathing aperture
+            // Mochi sky-blue breathing aperture
             let p = (sec * 0.65).rem_euclid(1.0);
             let ring_r = ease(EaseOutCubic, 3.0, 8.6, p);
             let ring_a = (ease(EaseOutCubic, 200.0, 0.0, p) * alpha_f) as u8;
             if ring_a > 4 {
-                paint.set_color(Color::from_rgba8(99, 211, 251, ring_a));
+                paint.set_color(crate::theme::paint(crate::theme::palette().colors().accent, ring_a));
                 if let Some(ring) = PathBuilder::from_circle(gcx, cy, ring_r) {
                     frame.stroke_path(&ring, &paint, &round_stroke(1.2), transform, None);
                 }
             }
             let core_r = ease(EaseInOutQuad, 2.3, 3.0, kf_ping_pong(sec * 0.65));
-            paint.set_color(Color::from_rgba8(155, 227, 251, alpha));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().accent, alpha));
             if let Some(core) = PathBuilder::from_circle(gcx, cy, core_r) {
                 frame.fill_path(&core, &paint, FillRule::Winding, transform, None);
             }
         }
         CompactPhase::Thinking => {
-            // Opentalk ice-blue staggered 3-dot breathing wave
+            // Mochi ice-blue staggered 3-dot breathing wave
             for i in 0..3 {
                 let p = kf_ping_pong(sec * 0.95 - i as f32 * 0.16);
                 let r = ease(EaseInOutQuart, 1.45, 2.55, p);
                 let dy = ease(EaseInOutQuart, 1.2, -1.6, p);
-                let red = ease(EaseInOutQuart, 90.0, 155.0, p) as u8;
-                let green = ease(EaseInOutQuart, 155.0, 227.0, p) as u8;
+                let (red,green,blue) = crate::theme::spectrum(p);
                 let ox = gcx - 7.5 + i as f32 * 7.5;
-                paint.set_color(Color::from_rgba8(red, green, 251, alpha));
+                paint.set_color(Color::from_rgba8(red, green, blue, alpha));
                 if let Some(dot) = PathBuilder::from_circle(ox, cy + dy, r) {
                     frame.fill_path(&dot, &paint, FillRule::Winding, transform, None);
                 }
@@ -1461,19 +1440,19 @@ fn paint_compact_notch(
                 let bh = 4.2 + i as f32 * 3.0;
                 let p = kf_ping_pong(sec * 0.9 - i as f32 * 0.18);
                 let green = ease(EaseInOutQuad, 130.0, 180.0, p) as u8;
-                paint.set_color(Color::from_rgba8(245, green, 11, alpha));
+                paint.set_color(crate::theme::paint(if crate::theme::light() { 0x935300 } else { crate::theme::WARNING }, alpha.min(green)));
                 if let Some(bar) = rounded_rect(gx0 + 6.5 + i as f32 * 4.8, cy + 5.2 - bh, 2.6, bh, 1.1) {
                     frame.fill_path(&bar, &paint, FillRule::Winding, transform, None);
                 }
             }
         }
         CompactPhase::Done => {
-            // Opentalk green (#22C55E) checkmark circle
-            paint.set_color(Color::from_rgba8(34, 197, 94, alpha));
+            // Mochi green (#22C55E) checkmark circle
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().accent, alpha));
             if let Some(c) = PathBuilder::from_circle(gcx, cy, 7.0) {
                 frame.fill_path(&c, &paint, FillRule::Winding, transform, None);
             }
-            paint.set_color(Color::from_rgba8(8, 8, 13, alpha));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().bg, alpha));
             let mut pb = PathBuilder::new();
             pb.move_to(gcx - 3.1, cy + 0.1);
             pb.line_to(gcx - 0.8, cy + 2.5);
@@ -1485,23 +1464,23 @@ fn paint_compact_notch(
     }
     }
 
-    // Opentalk ComposerStopFill (#ECECEE) circular Stop button with ComposerStopGlyph (#202022)!
+    // Mochi ComposerStopFill (#ECECEE) circular Stop button with ComposerStopGlyph (#202022)!
     let stop_active = rows.running || rows.listening || rows.speaking || rows.reading_aloud;
     let text_right = if stop_active {
         let stop_cx = lw - 20.0;
         let stop_cy = cy;
         if let Some(circle) = PathBuilder::from_circle(stop_cx, stop_cy, 10.0) {
             let circle_color = if stop_flashing {
-                Color::from_rgba8(146, 199, 249, alpha)
+                crate::theme::paint(crate::theme::palette().colors().accent, alpha)
             } else if hovered_stop {
-                Color::from_rgba8(212, 212, 216, alpha)
+                crate::theme::paint(crate::theme::palette().colors().text_secondary, alpha)
             } else {
-                Color::from_rgba8(236, 236, 238, alpha)
+                crate::theme::paint(crate::theme::palette().colors().text_primary, alpha)
             };
             paint.set_color(circle_color);
             frame.fill_path(&circle, &paint, FillRule::Winding, transform, None);
         }
-        let sq_color = Color::from_rgba8(32, 32, 34, alpha);
+        let sq_color = crate::theme::paint(crate::theme::palette().colors().hover, alpha);
         paint.set_color(sq_color);
         if let Some(sq) = rounded_rect(stop_cx - 3.0, stop_cy - 3.0, 6.0, 6.0, 1.333) {
             frame.fill_path(&sq, &paint, FillRule::Winding, transform, None);
@@ -1511,7 +1490,7 @@ fn paint_compact_notch(
         lw - 14.0
     };
 
-    // Primary bold monochrome label + subtle inline context (or Opentalk inline composer when typing!)
+    // Primary bold monochrome label + subtle inline context (or Mochi inline composer when typing!)
     draw_mic(&mut frame, text_right - 8., cy, scale, alpha, rows.listening || rows.monitoring);
     let text_right = text_right - 22.;
     let text_x = if rows.typing_active || !rows.draft.is_empty() { 40.0 } else { 74.0 };
@@ -1525,9 +1504,9 @@ fn paint_compact_notch(
     if rows.typing_active || !rows.draft.is_empty() {
         if let Some(fr) = face_reg {
             let (shown, col) = if rows.draft.is_empty() {
-                ("Control computer".to_string(), scale_rgb((146, 160, 182), alpha_f))
+                ("Control computer".to_string(), scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_muted), alpha_f))
             } else {
-                (truncate_tail(rows.draft, fr, primary_px, max_text_w - 4.0 * scale), scale_rgb((244, 246, 250), alpha_f))
+                (truncate_tail(rows.draft, fr, primary_px, max_text_w - 4.0 * scale), scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), alpha_f))
             };
             draw_text(&mut frame, fr, &shown, primary_px, (text_x * scale) as i32, baseline, col);
             if rows.typing_active && ((rows.seconds * 2.0) as u32).is_multiple_of(2) {
@@ -1536,7 +1515,7 @@ fn paint_compact_notch(
                 } else {
                     opentalk_cursor::typography::measure_text(&shown, primary_px, Some(fr)) / scale
                 };
-                paint.set_color(Color::from_rgba8(146, 199, 249, alpha));
+                paint.set_color(crate::theme::paint(crate::theme::palette().colors().accent, alpha));
                 if let Some(caret) = rounded_rect(text_x + caret_offset + 1.5, cy - 7.0, 1.5, 14.0, 0.75) {
                     frame.fill_path(&caret, &paint, FillRule::Winding, transform, None);
                 }
@@ -1554,7 +1533,7 @@ fn paint_compact_notch(
             primary_px,
             (text_x * scale) as i32,
             baseline,
-            scale_rgb((248, 248, 252), alpha_f),
+            scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), alpha_f),
         );
 
         let primary_w = opentalk_cursor::typography::measure_text(&shown_primary, primary_px, Some(fb));
@@ -1584,7 +1563,7 @@ fn paint_compact_notch(
                     sub_px,
                     (text_x * scale + primary_w + 6.0 * scale) as i32,
                     baseline,
-                    scale_rgb(if transcribing { (195,195,201) } else { (156,156,164) }, alpha_f),
+                    scale_rgb(if transcribing { crate::theme::rgb(crate::theme::palette().colors().text_secondary) } else { crate::theme::rgb(crate::theme::palette().colors().text_muted) }, alpha_f),
                 );
             }
         }
@@ -1597,20 +1576,20 @@ fn paint_compact_notch(
         let top_y = COMPACT_H as f32;
 
         // Subtle hairline separating header bar and reply card
-        paint.set_color(Color::from_rgba8(255, 255, 255, (24.0 * out_alpha) as u8));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_primary, (24.0 * out_alpha) as u8));
         if let Some(sep) = rounded_rect(14.0, top_y, lw - 28.0, 1.0, 0.5) {
             frame.fill_path(&sep, &paint, FillRule::Winding, transform, None);
         }
 
-        // Elevated dark Note card surface inside the drawer (Opentalk palette)
+        // Elevated dark Note card surface inside the drawer (Mochi palette)
         let card_x = 10.0;
         let card_y = top_y + 6.0;
         let card_w = lw - 20.0;
         let card_h = (extra_h - 14.0).max(20.0);
-        paint.set_color(Color::from_rgba8(20, 20, 28, (235.0 * out_alpha) as u8));
+        paint.set_color(crate::theme::paint(crate::theme::palette().colors().surface_2, (235.0 * out_alpha) as u8));
         if let Some(card) = rounded_rect(card_x, card_y, card_w, card_h, 10.0) {
             frame.fill_path(&card, &paint, FillRule::Winding, transform, None);
-            paint.set_color(Color::from_rgba8(50, 50, 68, (180.0 * out_alpha) as u8));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().border_strong, (180.0 * out_alpha) as u8));
             frame.stroke_path(&card, &paint, &Stroke { width: 1.0, ..Default::default() }, transform, None);
         }
 
@@ -1633,7 +1612,7 @@ fn paint_compact_notch(
             draw_text(
                 &mut frame,
                 fb,
-                "Opentalk · Reply",
+                "Mochi · Reply",
                 lbl_px,
                 ((card_x + 24.0) * scale) as i32,
                 ((top_y + 24.2) * scale) as i32,
@@ -1643,12 +1622,7 @@ fn paint_compact_notch(
 
         // Clean "Hide" pill button top-right of the Note card header
         let (hx0, hy0, hx1, hy1) = compact_hide_button_bounds(lw);
-        paint.set_color(Color::from_rgba8(
-            if hovered_hide { 68 } else { 36 },
-            if hovered_hide { 68 } else { 36 },
-            if hovered_hide { 82 } else { 46 },
-            out_a_u8,
-        ));
+        paint.set_color(crate::theme::paint(if hovered_hide { colors.hover } else { colors.surface_1 }, out_a_u8));
         if let Some(pill) = rounded_rect(hx0, hy0, hx1 - hx0, hy1 - hy0, 6.0) {
             frame.fill_path(&pill, &paint, FillRule::Winding, transform, None);
         }
@@ -1658,9 +1632,9 @@ fn paint_compact_notch(
             let hx = ((hx0 + hx1) * 0.5 * scale - hw * 0.5) as i32;
             let hy = (((hy0 + hy1) * 0.5 + 3.6) * scale) as i32;
             let col = if hovered_hide {
-                scale_rgb((252, 252, 255), out_alpha)
+                scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), out_alpha)
             } else {
-                scale_rgb((196, 196, 208), out_alpha)
+                scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_secondary), out_alpha)
             };
             draw_text(&mut frame, fb, "Hide", hide_px, hx, hy, col);
         }
@@ -1686,7 +1660,7 @@ fn paint_compact_notch(
                     (number.as_str(), lw * 0.5 - num_w * 0.5 / scale, false),
                     ("Next", lw - 48., page + 1 < pages),
                 ] {
-                    let color = if enabled { (239, 239, 241) } else { (140, 140, 154) };
+                    let color = if enabled { crate::theme::rgb(crate::theme::palette().colors().text_primary) } else { crate::theme::rgb(crate::theme::palette().colors().text_muted) };
                     draw_text(&mut frame, fr, label, nav_px, (x * scale) as i32, baseline, scale_rgb(color, out_alpha));
                 }
             }
@@ -1703,7 +1677,7 @@ fn paint_compact_notch(
                     px,
                     (22.0 * scale) as i32,
                     (ly * scale) as i32,
-                    scale_rgb((245, 245, 247), out_alpha),
+                    scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), out_alpha),
                 );
             }
         }
@@ -1729,12 +1703,12 @@ fn idle_redraw_after_collapse_preserves_the_floating_preference() {
 }
 
 #[test]
-fn idle_drop_has_a_transparent_silhouette_and_purple_mark() {
+fn idle_drop_has_a_transparent_silhouette_and_themed_mark() {
     let frame = paint_shell(NotchMotion::default(), 2.0).unwrap();
     assert_eq!((frame.width(), frame.height()), (IDLE_W as u32 * 2, IDLE_H as u32 * 2));
     assert_eq!(frame.pixel(0, 59).unwrap().alpha(), 0);
-    assert_eq!(frame.pixel(60, 0).unwrap(), Color::BLACK.to_color_u8().premultiply());
-    assert!(frame.pixels().iter().any(|p| p.blue() > 200 && p.red() > 100 && p.green() < 160));
+    assert_eq!(frame.pixel(60, 0).unwrap(), crate::theme::paint(crate::theme::palette().colors().bg, 255).to_color_u8().premultiply());
+    assert!(frame.pixels().iter().any(|p| p.alpha() == 255 && p.red().abs_diff(frame.pixel(60, 0).unwrap().red()) > 30));
 }
 
 #[test]
@@ -1783,18 +1757,16 @@ fn paint_shell(motion: NotchMotion, scale: f32) -> Option<Pixmap> {
         + 3. * (motion.drawer.value / 40.).min(1.) * (1. - detail);
     let body = notch_path(w, h, radius * scale, motion.lift.value, t)?;
     let mut paint = Paint::default();
-    paint.set_color(Color::BLACK);
+    paint.set_color(crate::theme::paint(crate::theme::palette().colors().bg, 255));
     paint.anti_alias = true;
     frame.fill_path(&body, &paint, FillRule::Winding, Transform::identity(), None);
 
     // Keep the mark centered during the press preview, then lead the content in.
     let progress = reveal(t / 0.48, 0.13);
-    let size = (17. + t) * scale;
-    // Compensate the Opentalk ring+cursor optical centroid (-2.83, -1.50 in 96×96).
+    let size = (22. + t) * scale;
     let lift = motion.lift.value;
-    let idle_x = w * 0.5 + size * (2.83 / 96.) * lift;
-    let idle_y = (motion.header_y() - 1.5) * scale * (1. - lift)
-        + (h * 0.5 + size * (1.5 / 96.)) * lift;
+    let idle_x = w * 0.5;
+    let idle_y = (motion.header_y() - 1.) * scale * (1. - lift) + h * 0.5 * lift;
     let cx = idle_x * (1. - progress) + (22. + 2. * detail) * scale * progress;
     let cy = idle_y * (1. - progress) + motion.header_y() * scale * progress;
     let mut stamp = |logo: &Pixmap, opacity: f32| {
@@ -1804,14 +1776,7 @@ fn paint_shell(motion: NotchMotion, scale: f32) -> Option<Pixmap> {
             quality: FilterQuality::Bicubic, opacity, ..Default::default()
         }, Transform::from_row(ratio, 0., 0., ratio, x, cy - size * 0.5), None);
     };
-    if progress < 1. {
-        static LOGO: OnceLock<Option<Pixmap>> = OnceLock::new();
-        let logo = LOGO.get_or_init(|| Pixmap::decode_png(include_bytes!("../../../assets/cursor.png")).ok());
-        stamp(logo.as_ref()?, 1. - progress);
-    }
-    if progress > 0. {
-        stamp(opentalk_logo_pixmap(), progress);
-    }
+    stamp(crate::art::themed_mark(), 1.);
     Some(frame)
 }
 
@@ -1837,15 +1802,13 @@ fn paint_wave(
         let x = 40. + i as f32 * (2.8 + t * 0.35);
         let y = motion.header_y() - height * 0.5;
         if listening {
-            // Opentalk purple -> violet -> cyan live audio waveform
-            let r = (139. + 28. * (1. - (u - 0.5).abs() * 2.)) as u8;
-            let g = (92. + 119. * u) as u8;
-            let b = (246. - 8. * u) as u8;
+            // Mochi purple -> violet -> cyan live audio waveform
+            let (r,g,b) = crate::theme::spectrum(u);
             let a = (alpha as f32 * (0.45 + 0.55 * amp.min(1.))).min(255.) as u8;
             paint.set_color(Color::from_rgba8(r, g, b, a));
         } else {
             let level = (101. + t * (67. + 72. * amp.min(1.))) as u8;
-            paint.set_color(Color::from_rgba8(level, level, level, alpha));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_secondary, alpha.min(level)));
         }
         if let Some(bar) = rounded_rect(x, y, 1.5, height, 0.75) {
             frame.fill_path(&bar, &paint, FillRule::Winding, transform, None);
@@ -1905,7 +1868,7 @@ fn paint_notch(
             let rx0 = if r == 0 { 92.0 } else { 10.0 };
             let rx1 = if r == 0 { lw - 42.0 } else { lw - 10.0 };
             let bg_a = ((if is_exp { 36.0 } else { 22.0 }) * alpha_f) as u8;
-            paint.set_color(Color::from_rgba8(255, 255, 255, bg_a));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_primary, bg_a));
             if let Some(bg) = rounded_rect(rx0, y0 + 1.0, (rx1 - rx0).max(20.0), (y1 - y0 - 2.0).max(12.0), 7.0) {
                 frame.fill_path(&bg, &paint, FillRule::Winding, transform, None);
             }
@@ -1920,19 +1883,19 @@ fn paint_notch(
         let stop_r = 10.5;
         if let Some(circle) = PathBuilder::from_circle(stop_cx, stop_cy, stop_r) {
             let circle_color = if stop_flashing {
-                Color::from_rgba8(240, 240, 244, alpha)
+                crate::theme::paint(crate::theme::palette().colors().text_primary, alpha)
             } else if hovered_stop {
-                Color::from_rgba8(62, 62, 68, alpha)
+                crate::theme::paint(crate::theme::palette().colors().border_strong, alpha)
             } else {
-                Color::from_rgba8(32, 32, 36, alpha)
+                crate::theme::paint(crate::theme::palette().colors().hover, alpha)
             };
             paint.set_color(circle_color);
             frame.fill_path(&circle, &paint, FillRule::Winding, transform, None);
         }
         let sq_color = if stop_flashing {
-            Color::from_rgba8(16, 16, 18, alpha)
+            crate::theme::paint(crate::theme::palette().colors().bg, alpha)
         } else {
-            Color::from_rgba8(250, 250, 252, alpha)
+            crate::theme::paint(crate::theme::palette().colors().text_primary, alpha)
         };
         paint.set_color(sq_color);
         if let Some(sq) = rounded_rect(stop_cx - 3.6, stop_cy - 3.6, 7.2, 7.2, 1.8) {
@@ -1985,12 +1948,12 @@ fn paint_notch(
             let x = badge_x + 12.5 + 4.2 * a.cos();
             let y = 20. + 4.2 * a.sin();
             let tick = PathBuilder::from_circle(x, y, 0.96)?;
-            paint.set_color(Color::from_rgba8(255, 255, 255, ((55 + 20 * i) as f32 * alpha_f) as u8));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().contrast_ink, ((55 + 20 * i) as f32 * alpha_f) as u8));
             frame.fill_path(&tick, &paint, FillRule::Winding, transform, None);
         }
         if let Some(f) = face {
             draw_text(&mut frame, f, phase, 11. * scale, ((badge_x + 23.) * scale) as i32,
-                (24. * scale) as i32, scale_rgb((255, 255, 255), alpha_f));
+                (24. * scale) as i32, scale_rgb(crate::theme::rgb(crate::theme::palette().colors().contrast_ink), alpha_f));
         }
     }
 
@@ -2009,20 +1972,20 @@ fn paint_notch(
             truncate_tail(rows.speech, f, size, max_w)
         };
         let col = if rows.listening && !rows.partial.is_empty() {
-            scale_rgb((195,195,201), alpha_f)
+            scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_secondary), alpha_f)
         } else if rows.speech.is_empty() {
-            scale_rgb((138, 138, 146), alpha_f)
+            scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_muted), alpha_f)
         } else {
-            scale_rgb((246, 246, 249), alpha_f)
+            scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), alpha_f)
         };
         let baseline = (g.row_y[0].0 + 18.5) * scale;
         draw_text(&mut frame, f, &shown, size, (text_x * scale) as i32, baseline as i32, col);
     }
 
     let row_specs = [
-        (1, "Plan", rows.thinking, (215, 215, 220)),
-        (2, "Tools", rows.tools, (184, 184, 192)),
-        (3, "Reply", rows.output, (238, 238, 244)),
+        (1, "Plan", rows.thinking, crate::theme::rgb(crate::theme::palette().colors().text_secondary)),
+        (2, "Tools", rows.tools, crate::theme::rgb(crate::theme::palette().colors().text_secondary)),
+        (3, "Reply", rows.output, crate::theme::rgb(crate::theme::palette().colors().text_primary)),
     ];
     for (r_idx, label, content, text_rgb) in row_specs {
         let (y0, y1) = g.row_y[r_idx];
@@ -2030,7 +1993,7 @@ fn paint_notch(
         let active = r_idx == active_row;
         if active {
             let rail = rounded_rect(9., cy - 5., 2., 10., 1.)?;
-            paint.set_color(Color::from_rgba8(222, 222, 226, alpha));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_primary, alpha));
             frame.fill_path(&rail, &paint, FillRule::Winding, transform, None);
         }
 
@@ -2044,7 +2007,7 @@ fn paint_notch(
                 tag_size,
                 (17.0 * scale) as i32,
                 ((cy + 3.6) * scale) as i32,
-                scale_rgb(if active { (239, 239, 241) } else { (148, 148, 154) }, alpha_f),
+                scale_rgb(if active { crate::theme::rgb(crate::theme::palette().colors().text_primary) } else { crate::theme::rgb(crate::theme::palette().colors().text_muted) }, alpha_f),
             );
         }
 
@@ -2055,7 +2018,7 @@ fn paint_notch(
             let inset = if has_time { 78. } else { 18. };
             if has_time {
                 draw_text(&mut frame, f, rows.clock, 10.8 * scale, ((lw - 62.) * scale) as i32,
-                    ((cy + 3.8) * scale) as i32, scale_rgb((155, 165, 173), alpha_f));
+                    ((cy + 3.8) * scale) as i32, scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_muted), alpha_f));
             }
             let max_w = (lw - inset - content_x).max(60.0) * scale;
             let size = if r_idx == 3 { 12.2 * scale } else { 11.6 * scale };
@@ -2066,9 +2029,9 @@ fn paint_notch(
                 truncate_head(&flat, f, size, max_w)
             };
             let col = if active {
-                scale_rgb((233, 237, 245), alpha_f)
+                scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), alpha_f)
             } else if flat.is_empty() {
-                scale_rgb((90, 90, 98), alpha_f)
+                scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_muted), alpha_f)
             } else {
                 scale_rgb(text_rgb, alpha_f)
             };
@@ -2089,7 +2052,7 @@ fn paint_notch(
         if extra_h > 6.0 {
             let (dy0, dy1) = g.detail_y;
             let drawer_h = (dy1 - dy0 - 4.0).max(8.0);
-            paint.set_color(Color::from_rgba8(255, 255, 255, (14.0 * alpha_f) as u8));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().text_primary, (14.0 * alpha_f) as u8));
             if let Some(box_p) = rounded_rect(12.0, dy0 + 1.0, lw - 24.0, drawer_h, 8.0) {
                 frame.fill_path(&box_p, &paint, FillRule::Winding, transform, None);
             }
@@ -2097,9 +2060,9 @@ fn paint_notch(
                 let lines = expanded_detail_lines(er, rows, Some(f), scale);
                 let px = 11.5 * scale;
                 let col = match er {
-                    1 => scale_rgb((186, 186, 196), alpha_f),
-                    2 => scale_rgb((196, 224, 220), alpha_f),
-                    _ => scale_rgb((240, 240, 246), alpha_f),
+                    1 => scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_secondary), alpha_f),
+                    2 => scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_secondary), alpha_f),
+                    _ => scale_rgb(crate::theme::rgb(crate::theme::palette().colors().text_primary), alpha_f),
                 };
                 for (i, line) in lines.iter().enumerate() {
                     let ly = dy0 + EXPAND_PAD_TOP + 12.0 + (i as f32) * EXPAND_LINE_H;
@@ -2127,14 +2090,14 @@ fn paint_notch(
             let top = g.row_y[1].0;
             let bottom = if rows.output.is_empty() { g.row_y[3].1 } else { g.row_y[2].1 };
             let cover = rounded_rect(6., top, lw - 12., bottom - top, 10.)?;
-            paint.set_color(Color::from_rgba8(0, 0, 0, (strength * 255.) as u8));
+            paint.set_color(crate::theme::paint(crate::theme::palette().colors().bg, (strength * 255.) as u8));
             frame.fill_path(&cover, &paint, FillRule::Winding, transform, None);
             let size = 19. * scale;
             let title = truncate_head(text, f, size, (lw - 50.) * scale);
             let width: f32 = opentalk_cursor::typography::measure_text(&title, size, Some(f));
             let mut layer = Pixmap::new(w as u32, (36. * scale).ceil() as u32)?;
             draw_text(&mut layer, f, &title, size, ((w - width) * 0.5) as i32,
-                (24. * scale) as i32, (246, 246, 248));
+                (24. * scale) as i32, crate::theme::rgb(crate::theme::palette().colors().text_primary));
             let y = ((top + bottom) * 0.5 - 18. + (1. - strength) * 4.) * scale;
             let blur = (1. - strength) * 4. * scale;
             // A small, separable blur on the title only, never on the live controls.

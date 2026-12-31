@@ -13,7 +13,7 @@ pub(crate) fn repeat_game_requested(goal: &str) -> bool {
     let lower = goal.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
     let mut text = lower.split_whitespace().collect::<Vec<_>>().join(" ");
     for prefix in [
-        "hey opentalk, ",
+        "hey mochi, ", "hey mochi ", "mochi, ", "mochi ",
         "hey opentalk ",
         "dive, ",
         "dive ",
@@ -387,7 +387,7 @@ mod tests {
             "Go play some cookie clicker.",
             "Use an auto-clicker on the cookie.",
             "Play Cookie Clicker on another tab.",
-            "Hey Opentalk, spam click the big cookie.",
+            "Hey Mochi, spam click the big cookie.",
             "Play Cookie Clicker!",
             "Keep clicking the big cookie",
             "Click the cookie until I say stop.",

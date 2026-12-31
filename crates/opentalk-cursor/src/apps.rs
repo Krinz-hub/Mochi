@@ -108,7 +108,7 @@ impl AppCatalog {
         }
         if is_self_app_name(q) {
             return Err(anyhow!(
-                "Opentalk is already running as your overlay agent; do not launch or focus Opentalk's own window"
+                "Mochi is already running as your overlay agent; do not launch or focus Mochi's own window"
             ));
         }
 
@@ -288,7 +288,7 @@ pub(crate) fn home() -> PathBuf {
 fn is_self_app_name(name: &str) -> bool {
     let low = name.trim().to_ascii_lowercase();
     let compact: String = low.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    matches!(compact.as_str(), "opentalk" | "opentalkexe")
+    matches!(compact.as_str(), "mochi" | "mochiexe" | "opentalk" | "opentalkexe")
 }
 
 fn collect_files(
@@ -361,9 +361,11 @@ mod tests {
 
         let desktop = AppCatalog::resolve_known_path("Desktop");
         assert!(desktop.ends_with("Desktop"));
+        assert!(is_self_app_name("Mochi"));
+        assert!(is_self_app_name("Mochi.exe"));
         assert!(is_self_app_name("Opentalk"));
         assert!(is_self_app_name("opentalk.exe"));
-        assert!(cat.launch_app("Opentalk", None).is_err());
+        assert!(cat.launch_app("Mochi", None).is_err());
         // Unsafe URI schemes MUST be rejected by open_url (#62)
         for bad in ["file:///C:/Windows/win.ini", "javascript:alert(1)", "ms-msdt:/id", "search-ms:query=pass"] {
             assert!(AppCatalog::open_url(bad).is_err(), "expected open_url to reject {bad}");

@@ -1,6 +1,36 @@
 use super::super::*;
 
-pub(crate) fn build_models_pane(s: &CompanionState, k: &Kit, stack: bool) -> El {
+pub(crate) fn navigation(s: &CompanionState, vertical: bool, stack: bool) -> El {
+    let mut tabs = if vertical {
+        col().key("settings-section").w_full().gap(2.)
+    } else {
+        row().key("settings-section").w_full().flex_wrap().gap(4.)
+            .pb(10.).border_sides([0., 0., 1., 0.], border_subtle())
+    };
+    for (page_id, label) in [(0, "Model"), (3, "Accounts"), (1, "Voice"), (2, if vertical { "Appearance & controls" } else { "Controls" }), (6, "Shortcuts")]
+        .into_iter()
+        .chain(cfg!(target_os = "macos").then_some((5, "Permissions")))
+        .chain([(4, "Updates"), (7, "About")])
+    {
+        let active = s.settings_page == page_id;
+        let entry = if vertical { row().w_full().h(36.).items_center() } else { row().h(32.).center() };
+        tabs = tabs.child(entry.key(format!("settings-page-{page_id}")).role("button").label(label)
+            .px(if stack { 8. } else { 12. }).radius(crate::theme::R_MD)
+            .fill(if active { accent().alpha(0.11) } else { Color::TRANSPARENT })
+            .border(1., if active { accent().alpha(0.2) } else { Color::TRANSPARENT })
+            .hover(if active { accent().alpha(0.22) } else { bg_hover().alpha(0.6) })
+            .on_press(move |s: &mut CompanionState| {
+                s.settings_page = page_id;
+                #[cfg(target_os = "macos")]
+                if page_id == 5 && s.deps.is_some() { s.permissions = super::permissions::Permissions::check(); }
+            })
+            .child(text(label).font(inter_style(if stack { 11.5 } else { 13. }, if active { 600. } else { 470. }))
+                .color(if active { crate::theme::purple_alt() } else { text_muted() })));
+    }
+    tabs
+}
+
+pub(crate) fn build_models_pane(s: &CompanionState, k: &Kit, stack: bool, compact: bool) -> El {
     let inset = if stack { 16. } else { 32. };
     let mut actions = row().gap(8.).items_center();
     if matches!(s.settings_page, 0 | 3) {
@@ -25,34 +55,9 @@ pub(crate) fn build_models_pane(s: &CompanionState, k: &Kit, stack: bool) -> El 
         })
         .build(k).key("btn-save"));
     let header = row().w_full().items_center().justify_between().flex_wrap().gap(8.)
-        .child(text("Settings").font(inter_style(25., 590.).lh(32.)).color(text_primary()))
-        .child(actions);
+        .child(text(match s.settings_page { 1 => "Voice", 2 => "Appearance & controls", 3 => "Accounts", 4 => "Updates", 5 => "Permissions", 6 => "Shortcuts", 7 => "About Mochi", _ => "AI model" }).font(inter_style(25., 590.).lh(32.)).color(text_primary()))
+        .children((s.settings_page < 4).then_some(actions));
 
-    let mut tabs = row().key("settings-section").w_full().flex_wrap().gap(6.)
-        .px(4.).py(4.).radius(12.).fill(bg_surface()).border(1., border_subtle());
-    for (idx, label) in ["Model", "Voice", "Controls", "Providers", "Updates"].into_iter()
-        .chain(cfg!(target_os = "macos").then_some("Permissions"))
-        .chain(["Shortcuts", "About"]).enumerate()
-    {
-        let page_id = match label {
-            "Shortcuts" => 6,
-            "About" => 7,
-            _ => idx,
-        };
-        let active = s.settings_page == page_id;
-        tabs = tabs.child(row().key(format!("settings-page-{page_id}")).role("button").label(label)
-            .px(if stack { 8. } else { 12. }).h(34.).center().radius(crate::theme::R_MD)
-            .fill(if active { accent().alpha(0.18) } else { Color::TRANSPARENT })
-            .border(1., if active { accent().alpha(0.45) } else { Color::TRANSPARENT })
-            .hover(if active { accent().alpha(0.22) } else { bg_hover().alpha(0.6) })
-            .on_press(move |s: &mut CompanionState| {
-                s.settings_page = page_id;
-                #[cfg(target_os = "macos")]
-                if page_id == 5 && s.deps.is_some() { s.permissions = super::permissions::Permissions::check(); }
-            })
-            .child(text(label).font(inter_style(if stack { 11.5 } else { 13. }, if active { 600. } else { 470. }))
-                .color(if active { crate::theme::purple_alt() } else { text_muted() })));
-    }
     let mut overlays = Vec::new();
     let page = match s.settings_page {
             1 => col().w_full().gap(16.).child(super::voice::voice_settings(s, k, stack, &mut overlays)).child(super::super::welcome::voice_setup(s,k))
@@ -71,10 +76,10 @@ pub(crate) fn build_models_pane(s: &CompanionState, k: &Kit, stack: bool) -> El 
                             .child(row().gap(8.).items_center()
                                 .child(text(opentalk_core::branding::APP_NAME).font(inter_style(17., 640.)).color(text_primary()))
                                 .child(pill_badge(concat!("v", env!("CARGO_PKG_VERSION")), crate::theme::purple_alt())))
-                            .child(text(format!("Developer: {}", opentalk_core::branding::DEVELOPER)).font(inter_style(12., 480.)).color(text_dim()))))
+                            .child(text("Installed version").font(inter_style(12., 480.)).color(text_dim()))))
                     .child(field_label(if s.checking { "Checking for updates…" } else { &s.update_status }))
                     .child(field_label(if ready && busy { "Finish your task and turn off the microphone to restart." }
-                        else { "Opentalk checks every six hours and installs updates when you quit." }))
+                        else { "Mochi checks every six hours and installs updates when you quit." }))
                     .child(row().child(Button::new(if ready { "Install and restart" } else { "Check now" })
                         .disabled(s.checking || (ready && busy)).variant(ButtonVariant::Contrast)
                         .on_press(|s: &mut CompanionState| if crate::updates::ready() {s.restart_for_update()} else {s.check_updates()})
@@ -90,7 +95,7 @@ pub(crate) fn build_models_pane(s: &CompanionState, k: &Kit, stack: bool) -> El 
         .grow(1.).shrink().min_h(0.).scroll(ScrollSpec::default()).clip_rounded(0.).px(inset).py(20.)
         .items_center().child(page.w_full().max_w(960.));
     col().grow(1.).shrink().min_h(0.).w_full()
-        .child(col().px(inset).pt(12.).gap(12.).w_full().child(header).child(tabs))
+        .child(col().px(inset).pt(12.).gap(12.).w_full().child(header).children(compact.then(|| navigation(s,false,stack))))
         .child(body)
         .children(s.toast.as_ref().map(|t| text(t.clone()).font(inter_style(13., 450.)).color(text_muted())
             .px(inset).py(10.).w_full().truncate().help(t.clone())))
@@ -559,10 +564,14 @@ pub(super) fn model_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
             } else {el()}),
     );
     col().gap(16.)
-        .child(speed)
         .child(active_card)
-        .child(section_card("Execution", execution))
-        .child(section_card("Local models", local_models))
+        .child(speed)
+        .child(row().child(Button::new(if s.advanced_model { "Hide advanced settings" } else { "Advanced settings" })
+            .variant(ButtonVariant::Neutral)
+            .on_press(|s: &mut CompanionState| s.advanced_model = !s.advanced_model)
+            .build(k).key("toggle-advanced-model")))
+        .children(s.advanced_model.then(|| section_card("Execution", execution)))
+        .children(s.advanced_model.then(|| section_card("Local models", local_models)))
 }
 
 pub(super) fn ultra_fast_card(
@@ -585,7 +594,7 @@ pub(super) fn ultra_fast_card(
         .child(text("Ultra-fast mode").font(inter_style(16., 570.).lh(22.)).color(text_primary()))
         .child(text(description).w_full().wrap().font(inter_style(13., 430.).lh(18.)).color(text_muted()));
     let mut card = col().key("ultra-fast-settings").w_full().gap(14.)
-        .px(22.).py(20.).radius(16.).fill(bg_surface()).border(1., if active { accent().alpha(0.45) } else { border_subtle() })
+        .px(22.).py(20.).radius(16.).fill(bg_surface()).border(1., if active { accent().alpha(0.2) } else { border_subtle() })
         .child(row().w_full().gap(18.).items_center()
             .child(heading)
             .child(super::super::shell::ultra_fast_switch(s, k, "sw-ultra-fast")));
@@ -677,14 +686,13 @@ fn shortcuts_page(s: &CompanionState, k: &Kit) -> El {
             .gap(8.)
             .child(shortcut_item(&mic_key, "Toggle voice & command bar"))
             .child(shortcut_item("Esc", "Emergency stop current task"))
-            .child(shortcut_item("Enter", "Submit task or follow-up"))
-            .child(shortcut_item("Alt + Shift + Space", "Default global assistant shortcut")),
+            .child(shortcut_item("Enter", "Submit task or follow-up")),
     );
     card = card.child(
         row()
             .pt(6.)
             .child(
-                Button::new("Customize shortcut in Controls")
+                Button::new("Change shortcut")
                     .variant(ButtonVariant::Neutral)
                     .on_press(|s: &mut CompanionState| s.settings_page = 2)
                     .build(k)
@@ -705,36 +713,22 @@ fn about_page() -> El {
             .child(text(label.to_owned()).font(inter_style(13., 480.)).color(text_muted()))
             .child(text(value.to_owned()).font(inter_style(13., 550.)).color(text_primary()))
     };
-    section_card(
-        "About",
-        col()
-            .w_full()
-            .gap(12.)
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(14.)
-                    .child(crate::art::sidebar_mark(40.))
-                    .child(
-                        col()
-                            .gap(2.)
-                            .child(
-                                text(opentalk_core::branding::APP_NAME)
-                                    .font(inter_style(20., 650.))
-                                    .color(text_primary()),
-                            )
-                            .child(
-                                text(opentalk_core::branding::APP_TAGLINE)
-                                    .font(inter_style(13., 420.))
-                                    .color(text_muted()),
-                            ),
-                    ),
-            )
+    col().w_full().max_w(560.).items_center().gap(12.).pt(18.)
+            .child(crate::art::portrait(102.,true))
+            .child(text("Mochi").font(inter_style(30.,700.)).color(text_primary()))
+            .child(text(opentalk_core::branding::APP_TAGLINE).w_full().wrap().align(rune::Align::Center)
+                .font(inter_style(14.,450.)).color(text_muted()).pb(16.))
             .child(info("Version", concat!("v", env!("CARGO_PKG_VERSION"))))
             .child(info("Developer", opentalk_core::branding::DEVELOPER))
             .child(info("License", opentalk_core::branding::LICENSE_NAME))
-            .child(info("Repository", opentalk_core::branding::REPO_URL))
-            .child(field_label("Open-source desktop AI agent built in Rust. Not affiliated with OpenAI.")),
-    )
+            .child(row().key("source-link").role("button").label("View source on GitHub")
+                .px(14.).py(9.).radius(9.).hover(bg_hover()).items_center().gap(8.)
+                .on_press(|s: &mut CompanionState| {
+                    if let Err(error) = opentalk_cursor::AppCatalog::open_url(opentalk_core::branding::REPO_URL) {
+                        s.toast = Some(format!("Could not open GitHub. {error}"));
+                    }
+                })
+                .child(text("View source on GitHub").font(inter_style(13.,570.)).color(accent()))
+                .child(icon(&ICON_NEXT,12.).color(accent())))
+            .child(field_label("Open-source desktop assistant built in Rust."))
 }

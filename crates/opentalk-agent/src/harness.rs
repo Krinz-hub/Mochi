@@ -56,7 +56,7 @@ pub struct LiveStatus {
     pub tool_text: String,
     /// Expanded Row 3 log: recent tool calls with timings in this session
     pub tool_history: Vec<String>,
-    /// Row 4 in Dynamic Notch: latest response / answer transcript from Opentalk
+    /// Row 4 in Dynamic Notch: latest response / answer transcript from Mochi
     pub output_text: String,
     /// Timestamp when `output_text` was last updated (keeps notch gently open to read responses)
     pub output_updated_at: Option<Instant>,
@@ -1012,7 +1012,7 @@ impl AgentHarness {
                     log("Resuming task", &input.text);
                     let mut window_note = String::new();
                     if let Some(win) = old.window {
-                        // Never auto-refocus Opentalk's own companion window when resuming a task!
+                        // Never auto-refocus Mochi's own companion window when resuming a task!
                         if !opentalk_uia::is_self_window(&win) {
                             window_note = format!("Previously active window: {} ({}).", win.title, win.process_name);
                             // Check identity before restoring focus. A handle may have been recycled.
@@ -2634,6 +2634,12 @@ impl AgentHarness {
                 turn_prompt.push_str(&evo_ctx);
                 turn_prompt.push('\n');
             }
+            if let Some(hint) = user_evolution.reply_guidance(
+                &input.text, prior_history.last().map(|turn| turn.goal.as_str())
+            ) {
+                turn_prompt.push_str(&hint);
+                turn_prompt.push('\n');
+            }
             if let Some(ref snap) = last_snap {
                 if let Some(notes_ctx) =
                     app_notes.context_for_app(&snap.window.process_name, &snap.window.title)
@@ -3916,7 +3922,7 @@ impl AgentHarness {
                 && matches!(&decision, AgentDecision::Done { summary, .. } if missing_desktop_tools(summary))
             {
                 reminded_desktop = true;
-                recovery_note = "Opentalk executes the JSON desktop steps you return. Inspect the current screen first, then use the supported actions for the user's request. Do not repeat completed actions. Respect permission limits and report any actual blocker.".into();
+                recovery_note = "Mochi executes the JSON desktop steps you return. Inspect the current screen first, then use the supported actions for the user's request. Do not repeat completed actions. Respect permission limits and report any actual blocker.".into();
                 self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::StatusUpdate,
                     "Clarifying desktop controls", &recovery_note));
                 continue 'planning;
@@ -8131,7 +8137,7 @@ fn strips_premature_inline_done_after_navigation_or_observation() {
             mk("open_url", serde_json::json!({"url": "https://docs.new"})),
             mk("done", serde_json::json!({"summary": "Opened doc and wrote bullets."})),
         ],
-        "Open a new Google Doc (docs.new) and write a 3-bullet summary of Opentalk.",
+        "Open a new Google Doc (docs.new) and write a 3-bullet summary of Mochi.",
         false
     ).is_some());
 

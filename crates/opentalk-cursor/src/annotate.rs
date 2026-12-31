@@ -163,7 +163,7 @@ pub fn annotation_frame(
 }
 
 fn run_annotate_loop(rx: mpsc::Receiver<AnnotateCmd>) -> Result<()> {
-    let panel = Panel::new("OpentalkScreenAnnotateClass", "Opentalk Screen Annotations")?;
+    let panel = Panel::new("OpentalkScreenAnnotateClass", "Mochi Screen Annotations")?;
     let mut items = Vec::new();
     let mut expires: Option<Instant> = None;
     let mut ink = Vec::new();

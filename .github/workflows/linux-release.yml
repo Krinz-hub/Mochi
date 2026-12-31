@@ -1,4 +1,4 @@
-name: Build Opentalk for Linux
+name: Build Mochi for Linux
 
 on:
   workflow_dispatch:

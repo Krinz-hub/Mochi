@@ -1,5 +1,5 @@
-# Builds and publishes Opentalk for macOS (Apple Silicon) as .app zip + .dmg + SHA-256 sums.
-name: Publish Opentalk for macOS
+# Builds and publishes Mochi for macOS (Apple Silicon) as .app zip + .dmg + SHA-256 sums.
+name: Publish Mochi for macOS
 on:
   push:
     tags: ['v*']
@@ -26,7 +26,7 @@ jobs:
             ver=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
             echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
           fi
-      - name: Import Apple Developer ID certificate (optional)
+      - name: Import Apple Developer ID certificate
         id: sign
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -37,10 +37,8 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "$MACOS_CERTIFICATE_P12" ] || [ -z "$MACOS_SIGN_IDENTITY" ]; then
-            echo "No Developer ID certificate configured; building ad-hoc signed package."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "notarized=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::A stable Developer ID signing certificate is required for macOS updates."
+            exit 1
           fi
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASS=$(uuidgen)
@@ -81,7 +79,7 @@ jobs:
           if-no-files-found: error
           path: |
             target/release/Opentalk-macOS-arm64.zip
-            target/release/Opentalk-macOS-arm64.dmg
+            target/release/Mochi-macOS-arm64.dmg
             target/release/SHA256SUMS-macOS.txt
 
   publish:
@@ -99,12 +97,12 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" Opentalk-macOS-arm64.zip Mochi-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt \
+            gh release create "$TAG" Opentalk-macOS-arm64.zip Mochi-macOS-arm64.dmg SHA256SUMS-macOS.txt \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Opentalk $TAG" \
+              --title "Mochi $TAG" \
               --generate-notes \
-            || gh release upload "$TAG" Opentalk-macOS-arm64.zip Opentalk-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            || gh release upload "$TAG" Opentalk-macOS-arm64.zip Mochi-macOS-arm64.dmg SHA256SUMS-macOS.txt --clobber --repo "$GITHUB_REPOSITORY"
           fi

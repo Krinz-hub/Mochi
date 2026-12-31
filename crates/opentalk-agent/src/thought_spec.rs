@@ -1,6 +1,6 @@
 //! Dive 5 Phase D5.1 — Concurrent Speculative Thought-Stream Engine.
 //!
-//! Inspired by Opentalk's concurrent `Live video + Live audio + Reasoning + Actions` timeline:
+//! Inspired by Mochi's concurrent `Live video + Live audio + Reasoning + Actions` timeline:
 //! - **Tier A (Always ON, zero side effects):** Scans streaming `TurnDelta::Thought` chunks for
 //!   referenced live UIA element IDs (`e12`) or unique quoted control names (`"Search"`) and
 //!   emits non-mutating `PreGlide` hints so the visual cursor glides smoothly to the likely target
@@ -291,7 +291,7 @@ mod tests {
     fn sample_snap() -> UiSnapshot {
         UiSnapshot {
             browser_tabs: vec![
-                BrowserTab { title: "GitHub - Opentalk".into(), is_selected: true, ..Default::default() },
+                BrowserTab { title: "GitHub - Mochi".into(), is_selected: true, ..Default::default() },
                 BrowserTab { title: "YouTube — Watch".into(), is_selected: false, ..Default::default() },
             ],
             nodes: vec![

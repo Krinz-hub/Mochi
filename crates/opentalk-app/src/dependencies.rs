@@ -177,7 +177,7 @@ pub async fn ensure_llama_server() -> Result<()> {
     ensure!(
         opentalk_providers::discover_dive_vision().server_exe.is_some()
             || resolve_executable("llama-server").is_some(),
-        "llama.cpp installed. Restart Opentalk to finish loading it."
+        "llama.cpp installed. Restart Mochi to finish loading it."
     );
     Ok(())
 }
@@ -242,7 +242,7 @@ pub async fn setup_with_progress(
         }
         if path.is_none() {
             if can_auto_install(kind) {
-                anyhow::bail!("{} installed. Click Connect again after reopening Opentalk.", kind.short_name());
+                anyhow::bail!("{} installed. Click Connect again after reopening Mochi.", kind.short_name());
             }
             AppCatalog::open_url(guide(kind).context("Use an API key in Settings")?)?;
             return Ok("Follow the provider instructions, then click Connect again.".into());
@@ -419,7 +419,7 @@ async fn account_window(
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let dir = std::env::temp_dir().join(format!("opentalk-account-{}", opentalk_core::Uuid::new_v4()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let (script, status) = (dir.join("Opentalk account.command"), dir.join("status"));
+    let (script, status) = (dir.join("Mochi account.command"), dir.join("status"));
     std::fs::write(&script, account_script(&path, &args, &env, &status))?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))?;
     #[cfg(target_os = "linux")]

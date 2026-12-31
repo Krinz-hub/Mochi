@@ -716,7 +716,7 @@ fn is_filler_word(clean: &str) -> bool {
 }
 
 /// DIVE3 §3.4: Grammar-guarded dormant wake-word classifier (inspired by Benson).
-/// Distinguishes direct address (`"Dive, open YouTube"`, `"Hey Opentalk pause"`) from
+/// Distinguishes direct address (`"Dive, open YouTube"`, `"Hey Mochi pause"`) from
 /// third-person side-talk (`"the Dive repo"`, `"this is Dive"`, `"about Dive"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DormantWakeDecision {
@@ -724,7 +724,7 @@ pub enum DormantWakeDecision {
     None,
     /// Clear direct address with command payload ready to dispatch.
     Direct { command: String },
-    /// Bare wake word alone (`"Dive"`, `"Hey Opentalk"`) — prompt/listen briefly without acting.
+    /// Bare wake word alone (`"Dive"`, `"Hey Mochi"`) — prompt/listen briefly without acting.
     AmbiguousBare,
 }
 
@@ -762,7 +762,7 @@ pub fn classify_dormant_wake(transcript: &str, wake_word: &str) -> DormantWakeDe
     }
     let candidate = tokens[last_idx];
 
-    // Bare wake phrase ("Hey Opentalk.") -> AmbiguousBare
+    // Bare wake phrase ("Hey Mochi.") -> AmbiguousBare
     if last_idx + 1 >= tokens.len() {
         return DormantWakeDecision::AmbiguousBare;
     }
@@ -792,13 +792,13 @@ pub fn classify_dormant_wake(transcript: &str, wake_word: &str) -> DormantWakeDe
     }
 }
 
-/// Standby requires an explicit greeting ("Hey Opentalk"). Never wake on a bare product name.
+/// Standby requires an explicit greeting ("Hey Mochi"). Never wake on a bare product name.
 pub(crate) fn hey_dive(transcript: &str) -> Option<String> {
     let first = transcript.split_whitespace().next()?.trim_matches([',', '.', '!', '?']);
     if !first.eq_ignore_ascii_case("hey") {
         return None;
     }
-    for wake in ["opentalk", "dive"] {
+    for wake in ["mochi", "opentalk", "dive"] {
         match classify_dormant_wake(transcript, wake) {
             DormantWakeDecision::None => continue,
             DormantWakeDecision::AmbiguousBare => return Some(String::new()),
@@ -812,7 +812,8 @@ pub(crate) fn hey_dive(transcript: &str) -> Option<String> {
 fn standby_requires_address_and_preserves_the_request() {
     assert_eq!(hey_dive("Hey, Dive!"), Some(String::new()));
     assert_eq!(hey_dive("Hey Opentalk, explain GitHub."), Some("explain GitHub.".into()));
-    for aside in ["Opentalk", "Hey open!", "say Hey Opentalk", "Hey Opentalk is open", "Cancel"] {
+    assert_eq!(hey_dive("Hey Mochi, explain GitHub."), Some("explain GitHub.".into()));
+    for aside in ["Mochi", "Hey open!", "say Hey Mochi", "Hey Mochi is open", "Cancel"] {
         assert_eq!(hey_dive(aside), None);
     }
 }
@@ -1138,13 +1139,13 @@ mod tests {
             }
         );
         assert_eq!(
-            classify_dormant_wake("Hey Opentalk pause the video", "opentalk"),
+            classify_dormant_wake("Hey Mochi pause the video", "mochi"),
             DormantWakeDecision::Direct {
                 command: "pause the video".into()
             }
         );
         assert_eq!(
-            classify_dormant_wake("Hey Opentalk.", "opentalk"),
+            classify_dormant_wake("Hey Mochi.", "mochi"),
             DormantWakeDecision::AmbiguousBare
         );
         // Side talk & third-person references stay dormant!

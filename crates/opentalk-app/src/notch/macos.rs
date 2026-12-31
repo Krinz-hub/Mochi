@@ -157,7 +157,7 @@ fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<Atom
     if let Some(screen) = pointer_screen(mtm) {
         BACKING_SCALE.store((screen.backingScaleFactor() as f32).to_bits(), Ordering::Relaxed);
     }
-    let panel = new_panel(mtm, "Opentalk Floating Assistant");
+    let panel = new_panel(mtm, "Mochi Floating Assistant");
     let view: Retained<NotchView> = unsafe { msg_send![NotchView::alloc(mtm), init] };
     let area = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(
@@ -177,11 +177,11 @@ fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<Atom
     panel.setIgnoresMouseEvents(false);
 
     let logo = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec();
-    let spec = TraySpec::new("opentalk", "Opentalk", TrayIcon::rgba(256, 256, logo))
-        .tooltip("Opentalk · Click to toggle the mic · Right-click to open or quit")
+    let spec = TraySpec::new("opentalk", "Mochi", TrayIcon::rgba(256, 256, logo))
+        .tooltip("Mochi · Click to toggle the mic · Right-click to open or quit")
         .menu(vec![
-            TrayItem::action(TrayCommand::Open.id().to_string(), "Opentalk"),
-            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit Opentalk"),
+            TrayItem::action(TrayCommand::Open.id().to_string(), "Mochi"),
+            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit Mochi"),
         ]);
     let tray = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => send(Input::Toggle),

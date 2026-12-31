@@ -272,7 +272,6 @@ impl NotchMode {
 #[serde(rename_all = "lowercase")]
 pub enum CursorStyle {
     /// Soft rounded pointer arrow with smooth quadratic corners.
-    #[default]
     Rounded,
     /// Crisp precision arrow pointer.
     Classic,
@@ -280,14 +279,18 @@ pub enum CursorStyle {
     Ring,
     /// Sleek angled diamond dart pointer.
     Diamond,
+    /// Cat pointer with the click point on its left ear.
+    #[default]
+    Mochi,
 }
 
 impl CursorStyle {
-    pub const ALL: [CursorStyle; 4] = [
+    pub const ALL: [CursorStyle; 5] = [
         CursorStyle::Rounded,
         CursorStyle::Classic,
         CursorStyle::Ring,
         CursorStyle::Diamond,
+        CursorStyle::Mochi,
     ];
 
     pub fn label(self) -> &'static str {
@@ -296,6 +299,7 @@ impl CursorStyle {
             CursorStyle::Classic => "Classic",
             CursorStyle::Ring => "Ring",
             CursorStyle::Diamond => "Diamond",
+            CursorStyle::Mochi => "Mochi",
         }
     }
 
@@ -305,6 +309,7 @@ impl CursorStyle {
             CursorStyle::Classic => "Crisp precision arrow for sharp clicking.",
             CursorStyle::Ring => "Calm concentric reticle with a bright center dot.",
             CursorStyle::Diamond => "Compact angled dart pointer.",
+            CursorStyle::Mochi => "The left ear points to the target. Mochi blinks on click.",
         }
     }
 
@@ -314,6 +319,7 @@ impl CursorStyle {
             CursorStyle::Classic => 1,
             CursorStyle::Ring => 2,
             CursorStyle::Diamond => 3,
+            CursorStyle::Mochi => 4,
         }
     }
 
@@ -348,31 +354,42 @@ impl PaletteColors {
 }
 
 /// Cozy dark themes inspired by Sanzo Wada's *A Dictionary of Color Combinations* (1933),
-/// alongside the classic Opentalk Midnight Violet palette.
+/// alongside the classic Mochi Midnight Violet palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemePalette {
-    #[default]
     Midnight,
     Sienna,
     Cinnamon,
     Etruscan,
     Autumn,
     Carmine,
+    Aizome,
+    Moss,
+    Plum,
+    Washi,
+    #[default]
+    Azuki,
 }
 
 impl ThemePalette {
-    pub const ALL: [ThemePalette; 6] = [
+    pub const ALL: [ThemePalette; 11] = [
         ThemePalette::Midnight,
         ThemePalette::Sienna,
         ThemePalette::Cinnamon,
         ThemePalette::Etruscan,
         ThemePalette::Autumn,
         ThemePalette::Carmine,
+        ThemePalette::Aizome, ThemePalette::Moss, ThemePalette::Plum, ThemePalette::Washi, ThemePalette::Azuki,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
+            ThemePalette::Aizome => "Aizome · Indigo",
+            ThemePalette::Moss => "Moss garden",
+            ThemePalette::Plum => "Plum blossom",
+            ThemePalette::Azuki => "Azuki · Rose",
+            ThemePalette::Washi => "Washi · White",
             ThemePalette::Midnight => "Midnight Violet",
             ThemePalette::Sienna => "Raw Sienna & Buff",
             ThemePalette::Cinnamon => "Cinnamon & Hearth",
@@ -385,7 +402,12 @@ impl ThemePalette {
     /// Authentic color names from *A Dictionary of Color Combinations*.
     pub fn subtitle(self) -> &'static str {
         match self {
-            ThemePalette::Midnight => "Classic Opentalk · Violet & Cyan",
+            ThemePalette::Aizome => "Indigo · Buff · Celadon",
+            ThemePalette::Moss => "Pine · Celadon · Apricot",
+            ThemePalette::Plum => "Aubergine · Rose · Straw",
+            ThemePalette::Azuki => "Rice · Rose · Pine",
+            ThemePalette::Washi => "Paper · Indigo · Jade",
+            ThemePalette::Midnight => "Violet · Lilac · Cyan",
             ThemePalette::Sienna => "Raw Sienna · Ivory Buff · Warm Gray",
             ThemePalette::Cinnamon => "Cinnamon · Pinkish · Burnt Sienna",
             ThemePalette::Etruscan => "Etruscan Red · Ivory Buff · Fawn",
@@ -396,6 +418,11 @@ impl ThemePalette {
 
     pub fn to_u8(self) -> u8 {
         match self {
+            ThemePalette::Aizome => 6,
+            ThemePalette::Moss => 7,
+            ThemePalette::Plum => 8,
+            ThemePalette::Azuki => 10,
+            ThemePalette::Washi => 9,
             ThemePalette::Midnight => 0,
             ThemePalette::Sienna => 1,
             ThemePalette::Cinnamon => 2,
@@ -411,6 +438,77 @@ impl ThemePalette {
 
     pub const fn colors(self) -> PaletteColors {
         match self {
+            ThemePalette::Aizome => PaletteColors {
+                bg: 0x101D2B,
+                surface_1: 0x162639,
+                surface_2: 0x1E3247,
+                elevated: 0x263C53,
+                hover: 0x29455F,
+                border: 0x30465C,
+                border_strong: 0x48627A,
+                accent: 0xF3CA86,
+                accent_alt: 0xF8DCAA,
+                highlight: 0x91D3BE,
+                text_primary: 0xF9F4E8,
+                text_secondary: 0xC3D1DD,
+                text_muted: 0x97AFC4,
+                contrast_ink: 0x182331,
+            },
+            ThemePalette::Moss => PaletteColors {
+                bg: 0x121E1C,
+                surface_1: 0x192925,
+                surface_2: 0x223630,
+                elevated: 0x2C423C,
+                hover: 0x334E46,
+                border: 0x374D46,
+                border_strong: 0x516C60,
+                accent: 0xA5DBB8,
+                accent_alt: 0xD2E9BF,
+                highlight: 0xFFB98C,
+                text_primary: 0xF8F6E8,
+                text_secondary: 0xC5D9CE,
+                text_muted: 0x9EBBB0,
+                contrast_ink: 0x142C24,
+            },
+            ThemePalette::Plum => PaletteColors {
+                bg: 0x211B29,
+                surface_1: 0x2D2536,
+                surface_2: 0x392F42,
+                elevated: 0x47394F,
+                hover: 0x514359,
+                border: 0x52425B,
+                border_strong: 0x705D7B,
+                accent: 0xF4ABC0,
+                accent_alt: 0xF8CFD8,
+                highlight: 0xEAD295,
+                text_primary: 0xFFF5F2,
+                text_secondary: 0xDBCADB,
+                text_muted: 0xB9A4BC,
+                contrast_ink: 0x341C2B,
+            },
+            ThemePalette::Azuki => PaletteColors {
+                bg: 0xFFFBF7, surface_1: 0xFAF0EB, surface_2: 0xF6E6E1,
+                elevated: 0xFFFFFF, hover: 0xF5DDD8, border: 0xE8D9D3,
+                border_strong: 0xD6B9B0, accent: 0xB33750, accent_alt: 0x98334B,
+                highlight: 0x276C66, text_primary: 0x322132, text_secondary: 0x664D56,
+                text_muted: 0x80626C, contrast_ink: 0xFFFFFF,
+            },
+            ThemePalette::Washi => PaletteColors {
+                bg: 0xFFFFFF,
+                surface_1: 0xF5F7FA,
+                surface_2: 0xECF1F5,
+                elevated: 0xFFFFFF,
+                hover: 0xE2EBF4,
+                border: 0xD8E0E9,
+                border_strong: 0xA7B9CB,
+                accent: 0x2155A4,
+                accent_alt: 0x304C85,
+                highlight: 0x006F68,
+                text_primary: 0x152337,
+                text_secondary: 0x40526A,
+                text_muted: 0x596C80,
+                contrast_ink: 0xFFFFFF,
+            },
             ThemePalette::Midnight => PaletteColors {
                 bg: 0x08080D,
                 surface_1: 0x0F0F13,
@@ -930,7 +1028,7 @@ pub struct AppConfig {
     /// Request priority processing for Codex tasks. Otherwise inherit the CLI setting.
     #[serde(default)]
     pub codex_fast: bool,
-    /// Disable skills and MCP only for Codex CLI and Claude Code sessions launched by Opentalk.
+    /// Disable skills and MCP only for Codex CLI and Claude Code sessions launched by Mochi.
     #[serde(default)]
     pub cli_isolation: bool,
     /// Master one-click Ultra-Fast preset enabling zero-think Off effort, 0 ms glide, CLI isolation,
@@ -998,7 +1096,7 @@ pub struct AppConfig {
     /// Closing the companion window hides it to the system tray and keeps the Dynamic Notch & hotkeys active
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
-    /// Launch Opentalk quietly in the background (notch + tray) when Windows starts
+    /// Launch Mochi quietly in the background (notch + tray) when Windows starts
     #[serde(default)]
     pub launch_at_startup: bool,
     /// Apps excluded from UIA reads and screenshot capture for privacy (password managers, etc.)
@@ -1059,8 +1157,8 @@ impl Default for AppConfig {
             floating_notch: false,
             bottom_notch: false,
             hide_notch: false,
-            cursor_style: CursorStyle::Rounded,
-            theme_palette: ThemePalette::Midnight,
+            cursor_style: CursorStyle::Mochi,
+            theme_palette: ThemePalette::Azuki,
             pointer_context: true,
             answers_on_screen: false,
             close_to_tray: true,
@@ -1354,7 +1452,7 @@ impl AppConfig {
         }
     }
 
-    /// Row 1 under Opentalk in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
+    /// Row 1 under Mochi in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
     pub fn model_effort_label(&self) -> String {
         let model_name = self.model_display_name();
         if self.model.contains("orchestrator") || self.provider.is_byok() {
@@ -1662,4 +1760,22 @@ pub fn is_excluded_app(excluded: &[String], process_name: &str, window_title: &s
         }
     }
     false
+}
+
+#[cfg(test)]
+#[test]
+fn mochi_defaults_preserve_existing_appearance_choices() {
+    let cfg = AppConfig::default();
+    assert_eq!(cfg.theme_palette, ThemePalette::Azuki);
+    assert_eq!(cfg.cursor_style, CursorStyle::Mochi);
+    for (index, theme) in ThemePalette::ALL.iter().enumerate() {
+        assert_eq!(theme.to_u8() as usize, index);
+        assert_eq!(ThemePalette::from_u8(index as u8), *theme);
+    }
+    let mut saved = serde_json::to_value(cfg).unwrap();
+    saved["theme_palette"] = serde_json::json!("washi");
+    saved["cursor_style"] = serde_json::json!("rounded");
+    let stored: AppConfig = serde_json::from_value(saved).unwrap();
+    assert_eq!(stored.theme_palette, ThemePalette::Washi);
+    assert_eq!(stored.cursor_style, CursorStyle::Rounded);
 }

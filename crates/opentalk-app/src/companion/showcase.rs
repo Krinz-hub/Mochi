@@ -1,4 +1,4 @@
-//! Development-only component library showcase mirroring the Opentalk design system.
+//! Development-only component library showcase mirroring the Mochi design system.
 //!
 //! Rendered via `opentalk snap --out showcase.png --tab showcase`. Never shown in the
 //! production companion navigation.
@@ -22,7 +22,8 @@ fn card(title: &str, body: El) -> El {
         .child(body)
 }
 
-fn swatch(name: &str, hex: &str, color: Color) -> El {
+fn swatch(name: &str, value: u32) -> El {
+    let color = Color::srgb(value);
     col()
         .gap(4.)
         .grow(1.)
@@ -42,7 +43,7 @@ fn swatch(name: &str, hex: &str, color: Color) -> El {
                 .truncate(),
         )
         .child(
-            text(hex.to_owned())
+            text(format!("#{value:06X}"))
                 .font(theme::inter(9.5, 400.).lh(11.))
                 .color(theme::text_muted())
                 .truncate(),
@@ -169,7 +170,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                                 .color(theme::text_primary()),
                         )
                         .child(
-                            text("Development-only visual reference · Inter · Obsidian + Purple (#8B5CF6) · Built by dev")
+                            text("Development-only visual reference · Plus Jakarta Sans")
                                 .font(theme::inter(11., 400.).lh(14.))
                                 .color(theme::text_secondary()),
                         ),
@@ -195,7 +196,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                             .center()
                             .fill(theme::bg())
                             .border(1., theme::purple().alpha(0.35))
-                            .child(crate::art::sidebar_mark(38.)),
+                            .child(crate::art::app_icon(46.)),
                     )
                     .child(
                         text("Main Icon")
@@ -213,7 +214,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                             .size(56., 56.)
                             .radius(14.)
                             .center()
-                            .fill(theme::bg())
+                            .fill(Color::srgb(0xFFF8E8))
                             .border(1., theme::border())
                             .child(crate::art::mono_mark(36.)),
                     )
@@ -248,6 +249,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
     .shrink()
     .min_w(0.);
 
+    let colors = theme::palette().colors();
     let palette_card = card(
         "Color Palette",
         col()
@@ -257,21 +259,21 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                 row()
                     .w_full()
                     .gap(6.)
-                    .child(swatch("Primary", "#8B5CF6", theme::purple()))
-                    .child(swatch("Secondary", "#A78BFA", theme::purple_alt()))
-                    .child(swatch("Cyan", "#22D3EE", theme::cyan()))
-                    .child(swatch("Surface", "#0F0F13", theme::surface()))
-                    .child(swatch("Surface 2", "#16161D", theme::surface_2())),
+                    .child(swatch("Primary", colors.accent))
+                    .child(swatch("Secondary", colors.accent_alt))
+                    .child(swatch("Highlight", colors.highlight))
+                    .child(swatch("Surface", colors.surface_1))
+                    .child(swatch("Surface 2", colors.surface_2)),
             )
             .child(
                 row()
                     .w_full()
                     .gap(6.)
-                    .child(swatch("BG", "#08080D", theme::bg()))
-                    .child(swatch("Border", "#262632", theme::border()))
-                    .child(swatch("Success", "#22C55E", theme::success()))
-                    .child(swatch("Warning", "#F59E0B", theme::warning()))
-                    .child(swatch("Error", "#EF4444", theme::error())),
+                    .child(swatch("BG", colors.bg))
+                    .child(swatch("Border", colors.border))
+                    .child(swatch("Success", if theme::light() { 0x137349 } else { theme::SUCCESS }))
+                    .child(swatch("Warning", if theme::light() { 0x8D5200 } else { theme::WARNING }))
+                    .child(swatch("Error", if theme::light() { 0xB42934 } else { theme::ERROR })),
             ),
     )
     .grow(1.6)
@@ -279,7 +281,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
     .min_w(0.);
 
     let type_card = card(
-        "Typography (Inter)",
+        "Typography",
         row()
             .w_full()
             .gap(14.)
@@ -294,7 +296,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                             .color(theme::text_primary()),
                     )
                     .child(
-                        text("Inter")
+                        text("Plus Jakarta Sans")
                             .font(theme::inter(11., 500.))
                             .color(theme::text_secondary()),
                     ),
@@ -564,7 +566,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                             .center()
                             .fill(theme::purple().alpha(0.22))
                             .border(1.5, theme::purple_alt())
-                            .child(el().size(12., 12.).radius(6.).fill(theme::text_primary())),
+                            .child(crate::art::cursor_thumbnail(opentalk_core::CursorStyle::Mochi,theme::palette())),
                     )
                     .child(
                         row()
@@ -573,7 +575,7 @@ pub(super) fn build_showcase(s: &CompanionState, k: &Kit) -> El {
                             .radius(theme::R_SM)
                             .fill(theme::purple())
                             .child(
-                                text("Opentalk")
+                                text("Mochi")
                                     .font(theme::inter(9.5, 600.))
                                     .color(theme::contrast_ink()),
                             ),

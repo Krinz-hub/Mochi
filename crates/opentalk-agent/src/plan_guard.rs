@@ -619,7 +619,7 @@ pub fn blocks_click_for_highlight_goal(
                 "[BLOCKED CLICK]: The user explicitly asked NOT to click. Use `annotate_screen` to highlight the target without clicking it!".into(),
             );
         }
-        // Compound goal like "open the Opentalk repository and highlight how many stars it has
+        // Compound goal like "open the Mochi repository and highlight how many stars it has
         // without clicking the Star button" or "sort by Popular and highlight the top video
         // without clicking it": allow navigation/filter clicks, block ONLY the forbidden target!
         let tail = low
@@ -872,7 +872,7 @@ mod tests {
         let mut snap = mk_snap(
             vec![
                 btn("e63", "Unstar dev/opentalk", None),
-                btn("e72", "Opentalk", None),
+                btn("e72", "Mochi", None),
             ],
             "dev/opentalk - Dia",
         );
@@ -901,7 +901,7 @@ mod tests {
         assert!(blocks_click_for_highlight_goal(compound, &click_unstar, Some(&snap)).is_some());
         // Compound goal with "without clicking the Star button" allows clicking the repo link
         // while STILL blocking clicks on Star / Unstar!
-        let compound_forbid = "Open my GitHub profile, open the Opentalk repository, and highlight how many stars it has without clicking the Star button.";
+        let compound_forbid = "Open my GitHub profile, open the Mochi repository, and highlight how many stars it has without clicking the Star button.";
         assert!(blocks_click_for_highlight_goal(compound_forbid, &click_repo, Some(&snap)).is_none());
         assert!(blocks_click_for_highlight_goal(compound_forbid, &click_unstar, Some(&snap)).is_some());
         assert!(blocks_click_for_highlight_goal(compound_forbid, &click_unstar_id, Some(&snap)).is_some());

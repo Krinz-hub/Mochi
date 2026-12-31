@@ -2,7 +2,7 @@
 //! (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) with a strict 1.5s timeout (inspired by DeskDive).
 //!
 //! A hung third-party COM/UIA provider can never freeze the Dynamic Notch, global hotkeys,
-//! or `Esc` emergency stop — and closing Opentalk guarantees zero orphaned helper processes.
+//! or `Esc` emergency stop — and closing Mochi guarantees zero orphaned helper processes.
 
 use crate::engine::UiaEngine;
 use crate::types::UiSnapshot;

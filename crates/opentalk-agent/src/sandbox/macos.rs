@@ -70,7 +70,7 @@ pub fn run_sandbox_window_process(state_file: &Path) -> Result<()> {
         )
     };
     unsafe { window.setReleasedWhenClosed(false) };
-    window.setTitle(&NSString::from_str("Opentalk Sandbox Target"));
+    window.setTitle(&NSString::from_str("Mochi Sandbox Target"));
 
     let mut state = SandboxState { hwnd: window.windowNumber(), ..Default::default() };
     state.status_label = state.describe();

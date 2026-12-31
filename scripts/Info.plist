@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.opentalk.app</string>
-    <key>CFBundleName</key><string>Opentalk</string>
-    <key>CFBundleDisplayName</key><string>Opentalk</string>
+    <key>CFBundleName</key><string>Mochi</string>
+    <key>CFBundleDisplayName</key><string>Mochi</string>
     <key>CFBundleExecutable</key><string>opentalk</string>
     <key>CFBundleIconFile</key><string>opentalk</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -13,6 +13,6 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Opentalk listens for your spoken commands. Speech is transcribed on this Mac.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Mochi listens for your spoken commands. Speech is transcribed on this Mac.</string>
 </dict>
 </plist>

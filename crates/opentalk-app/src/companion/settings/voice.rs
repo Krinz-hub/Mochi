@@ -218,7 +218,7 @@ pub(super) fn voice_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
     let voice_card = voice_card.child(toggle_row(
         "Filter side conversations with Jev",
         &format!(
-            "When the intended listener is unclear, Opentalk sends the final transcript to TypeSafe. Usage charges may apply. {}",
+            "When the intended listener is unclear, Mochi sends the final transcript to TypeSafe. Usage charges may apply. {}",
             if s.deps.is_some() && opentalk_providers::jev::is_configured() {
                 "Manage the key under Providers."
             } else {
@@ -246,8 +246,8 @@ pub(super) fn voice_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
                 k,
             ))
             .child(toggle_row(
-                "Wake with “Hey Opentalk”",
-                "Keeps the mic and local speech model on in standby. Say “Hey Opentalk” alone or before a task. Stop returns to standby.",
+                "Wake with “Hey Mochi”",
+                "Keeps the mic and local speech model on in standby. Say “Hey Mochi” alone or before a task. Stop returns to standby.",
                 s.cfg_snapshot.voice.wake_on_hey_dive,
                 "sw-wake",
                 |s: &mut CompanionState| {

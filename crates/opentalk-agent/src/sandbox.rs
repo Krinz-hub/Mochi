@@ -213,7 +213,7 @@ pub async fn run_sandbox_deterministic_tests(
             .executor
             .execute(
                 "type_text",
-                &serde_json::json!({ "id": eid, "text": "Opentalk Fast", "clear": true }),
+                &serde_json::json!({ "id": eid, "text": "Mochi Fast", "clear": true }),
                 Some(&current_snap),
                 cfg,
             )
@@ -265,9 +265,9 @@ pub async fn run_sandbox_deterministic_tests(
     tokio::time::sleep(Duration::from_millis(120)).await;
     let st = sandbox.state();
     #[cfg(target_os = "linux")]
-    let passed = st.submitted_text == "Opentalk Fast" && st.turbo_enabled && st.counter == 1;
+    let passed = st.submitted_text == "Mochi Fast" && st.turbo_enabled && st.counter == 1;
     #[cfg(not(target_os = "linux"))]
-    let passed = st.submitted_text == "Opentalk Fast" && st.turbo_enabled && st.counter >= 1;
+    let passed = st.submitted_text == "Mochi Fast" && st.turbo_enabled && st.counter >= 1;
     results.push(TestCaseResult {
         name: "Sandbox Native UIA Execution (Type + Submit + Toggle + Click)".into(),
         mode: TestMode::Sandbox,

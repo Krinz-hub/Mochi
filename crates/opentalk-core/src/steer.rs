@@ -438,7 +438,7 @@ pub fn pointing_question(request: &str) -> bool {
     // Dictating a question into another app must not turn the dictation
     // into a request to inspect whatever the user happens to be pointing at.
     let mut words = normalized.as_str();
-    while let Some(rest) = ["yo ", "hey opentalk ", "hey ", "dive ", "ok ", "okay ", "so ",
+    while let Some(rest) = ["yo ", "hey mochi ", "hey opentalk ", "hey ", "dive ", "ok ", "okay ", "so ",
         "can you ", "could you ", "please ", "tell me ", "show me ", "actually "]
         .iter().find_map(|prefix| words.strip_prefix(prefix))
     {
@@ -548,7 +548,7 @@ impl SteeringHub {
         let _ = self.tx.send(event);
     }
 
-    /// Commands for Opentalk itself. They never start, steer or cancel a task.
+    /// Commands for Mochi itself. They never start, steer or cancel a task.
     pub fn subscribe_app_commands(&self) -> broadcast::Receiver<AppCommand> {
         self.app_tx.subscribe()
     }
@@ -770,7 +770,7 @@ fn casual_pointing_and_unrelated_requests() {
         "What am I pointing at?",
         "Explain this warning",
         "Could you please tell me what this is?",
-        "Hey Opentalk, what am I hovering over?",
+        "Hey Mochi, what am I hovering over?",
     ] {
         assert!(pointing_question(text), "{text}");
     }

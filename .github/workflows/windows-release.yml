@@ -1,5 +1,5 @@
 # Builds and publishes Opentalk for Windows (Opentalk-Setup.exe + SHA-256) on every v* tag.
-name: Publish Opentalk for Windows
+name: Publish Mochi for Windows
 on:
   push:
     tags: ['v*']
@@ -61,7 +61,7 @@ jobs:
             gh release create "$TAG" Opentalk-Setup.exe SHA256SUMS-Windows.txt \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Opentalk $TAG" \
+              --title "Mochi $TAG" \
               --generate-notes \
             || gh release upload "$TAG" Opentalk-Setup.exe SHA256SUMS-Windows.txt --clobber --repo "$GITHUB_REPOSITORY"
           fi

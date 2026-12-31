@@ -223,7 +223,7 @@ impl WarmAcpClient {
                 json!({
                     "protocolVersion": 1,
                     "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-                    "clientInfo": { "name": "Opentalk", "title": "Opentalk", "version": "5.0.0" }
+                    "clientInfo": { "name": "Mochi", "title": "Mochi", "version": env!("CARGO_PKG_VERSION") }
                 }),
                 Duration::from_secs(15),
             )

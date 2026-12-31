@@ -138,8 +138,8 @@ def windows():
                 state = win.get_state_set()
                 title = optional(win.get_name) or ""
                 if title in (
-                    "Opentalk Answer", "Opentalk Cursor", "Opentalk Floating Assistant", "Opentalk Lens",
-                    "Opentalk Annotations", "Opentalk Screen Annotations",
+                    "Mochi Answer", "Mochi Cursor", "Mochi Floating Assistant", "Mochi Lens",
+                    "Mochi Annotations", "Mochi Screen Annotations",
                 ):
                     continue
                 if state.contains(S.DEFUNCT):

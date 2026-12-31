@@ -29,7 +29,7 @@ pub(crate) fn is_opencode_gateway(base: &str) -> bool {
         .is_some_and(|h| h == "opencode.ai" || h.ends_with(".opencode.ai"))
 }
 
-/// Identifies Opentalk to gateways that ask clients to send their own user agent.
+/// Identifies Mochi to gateways that ask clients to send their own user agent.
 pub(crate) fn opentalk_user_agent() -> String {
     format!("opentalk/{}", env!("CARGO_PKG_VERSION"))
 }

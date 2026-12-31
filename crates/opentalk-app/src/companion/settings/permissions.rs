@@ -1,4 +1,4 @@
-//! macOS access that Opentalk needs, with ways to fix what is missing.
+//! macOS access that Mochi needs, with ways to fix what is missing.
 use super::super::*;
 use std::process::Command;
 
@@ -146,7 +146,7 @@ pub(in crate::companion) fn request_access(s: &mut CompanionState, item: &'stati
 /// Forgets the saved choice, which macOS keeps for an older build even when the switch looks on.
 pub(in crate::companion) fn reset(s: &mut CompanionState, item: &Item) {
     s.toast = Some(match run(Command::new("/usr/bin/tccutil").args(["reset", item.service, BUNDLE_ID])) {
-        Ok(()) => format!("{} was reset. Quit and reopen Opentalk, then allow access.", item.title),
+        Ok(()) => format!("{} was reset. Quit and reopen Mochi, then allow access.", item.title),
         Err(e) => format!("{} could not be reset: {e}", item.title),
     });
     s.permissions = Permissions::check();
@@ -185,15 +185,15 @@ fn permission_row(item: &'static Item, access: Access, bundled: bool, k: &Kit, s
 pub(super) fn permission_settings(s: &CompanionState, k: &Kit, stack: bool) -> El {
     let p = s.permissions;
     let summary = match p.missing() {
-        0 => "Opentalk has the access it needs to control this Mac.",
+        0 => "Mochi has the access it needs to control this Mac.",
         1 => "One required permission is missing.",
         _ => "Two required permissions are missing.",
     };
     let any_off = [p.screen, p.accessibility, p.microphone].contains(&Access::Off);
     let help = if p.bundled {
-        "Turn on Opentalk in System Settings, then quit and reopen it. If it is already on there, that access may belong to an older build. Press Reset, reopen Opentalk and allow access again."
+        "Turn on Mochi in System Settings, then quit and reopen it. If it is already on there, that access may belong to an older build. Press Reset, reopen Mochi and allow access again."
     } else {
-        "Turn on the terminal that runs Opentalk in System Settings, then restart that terminal."
+        "Turn on the terminal that runs Mochi in System Settings, then restart that terminal."
     };
     section_card("Permissions", col().w_full().gap(10.)
         .child(field_label(summary))

@@ -11,7 +11,7 @@ pub(super) fn composer(s: &CompanionState, k: &Kit, stack: bool) -> El {
     let input = TextInput::new(&s.goal_edit)
         .width(None)
         .height(38.).plain().text_style(inter_style(15., 440.).lh(22.))
-        .placeholder(if s.live_status.running { "Add a correction…" } else { "Tell me what to do..." })
+        .placeholder(if s.live_status.running { "Add a correction…" } else { "Ask Mochi to do something…" })
         .on_edit(|s: &mut CompanionState| &mut s.goal_edit)
         .on_change(|s: &mut CompanionState, _| s.handle_goal_changed())
         .on_submit(|s: &mut CompanionState, _| s.submit_goal())
@@ -56,7 +56,15 @@ pub(super) fn composer(s: &CompanionState, k: &Kit, stack: bool) -> El {
         .w_full()
         .gap(8.0)
         .items_center();
-    let field = if stack && s.live_status.running {
+    let home = !stack && !s.live_status.running && (s.runs.is_empty() || s.fresh_session);
+    let field = if home || (stack && s.live_status.running) {
+        if home {
+            top_row = top_row.child(row().key("prompt-model").role("button").label("Choose model")
+                .items_center().gap(7.).px(10.).h(34.).radius(9.).fill(bg_hover().alpha(0.56)).hover(bg_hover())
+                .on_press(|s: &mut CompanionState| { s.tab = ActiveTab::Models; s.settings_page = 0; })
+                .child(icon(&ICON_MODELS, 15.).color(accent()))
+                .child(text(s.cfg_snapshot.model_display_name()).max_w(148.).truncate().font(inter_style(12., 550.)).color(text_primary())));
+        }
         top_row = top_row.child(el().grow(1.));
         Some(input)
     } else {
@@ -108,7 +116,7 @@ pub(super) fn composer(s: &CompanionState, k: &Kit, stack: bool) -> El {
                 .child(
                     text(badge.to_string())
                         .font(inter_style(11.5, 650.))
-                        .color(Color::srgb(0xFBBF24)),
+                        .color(crate::theme::warning()),
                 )
                 .child(
                     text(net_msg.clone())
@@ -164,12 +172,11 @@ pub(super) fn composer(s: &CompanionState, k: &Kit, stack: bool) -> El {
         panel = panel.px(12.).pb(12.);
     }
     if let Some(input) = field {
-        top_row = col().w_full().gap(8.).child(input).child(top_row);
+        top_row = col().w_full().gap(14.).child(input).child(top_row);
     }
-    let frame = top_row.key("composer-frame").pl(16.).pr(9.).py(9.)
-        .fill(bg_surface()).radius(crate::theme::R_OVERLAY)
-        .border(1.2, if s.voice_ui.listening { accent().alpha(0.85) } else if s.goal_edit.focused { accent() } else { border_strong() })
-        .shadow(10., 28., bg_void().alpha(0.55));
+    let frame = top_row.key("composer-frame").pl(20.).pr(12.).py(12.)
+        .fill(if crate::theme::light() { bg_elevated() } else { bg_surface() }).radius(20.)
+        .border(1.2, if s.voice_ui.listening { accent().alpha(0.85) } else if s.goal_edit.focused { accent() } else { border_strong() });
     panel.child(frame)
 }
 
@@ -208,10 +215,10 @@ pub(super) fn build_timeline_pane(s: &CompanionState, k: &Kit, stack: bool) -> E
             .on_press(move |s: &mut CompanionState| {
                 if let Some(r) = s.runs.iter().find(|r| r.run_id == run_id) { s.copy_text(&r.to_markdown(), "Markdown"); }
             }).build(k).key("copy-md"))
-        .child(Button::new("Copy data").help("Copy run as JSON").variant(ButtonVariant::GhostMuted)
+        .children(s.details.then(|| Button::new("Copy JSON").help("Copy run as JSON").variant(ButtonVariant::GhostMuted)
             .on_press(move |s: &mut CompanionState| {
                 if let Some(r) = s.runs.iter().find(|r| r.run_id == json_id) { s.copy_text(&r.to_json_pretty(), "run data"); }
-            }).build(k).key("copy-json"));
+            }).build(k).key("copy-json")));
 
     let header = if stack {
         col().gap(12.).child(description.w_full()).child(actions.w_full())
@@ -224,13 +231,11 @@ pub(super) fn build_timeline_pane(s: &CompanionState, k: &Kit, stack: bool) -> E
         if !s.details {
             let (label, body) = match ev.kind {
                 TraceEventKind::RunStarted => ("You", ev.content.trim_start_matches("Goal: ")),
-                TraceEventKind::ContextHandoff => ("Handoff", ev.content.as_str()),
                 TraceEventKind::WordSteer => ("Update", ev.content.split(" | New:").next()
                     .unwrap_or_default().trim_start_matches("Full: ").trim_matches('"')),
-                TraceEventKind::ModelThought if ev.title == "Plan Thought" => ("Thinking", ev.content.as_str()),
                 TraceEventKind::ToolResult => ("Action", ev.content.as_str()),
                 TraceEventKind::Error => ("Error", ev.content.as_str()),
-                TraceEventKind::RunCompleted => ("Done", ev.content.as_str()),
+                TraceEventKind::RunCompleted => ("Result", ev.content.as_str()),
                 TraceEventKind::RunCancelled => ("Stopped", ev.content.as_str()),
                 _ => continue,
             };
@@ -241,21 +246,18 @@ pub(super) fn build_timeline_pane(s: &CompanionState, k: &Kit, stack: bool) -> E
                 TraceEventKind::ModelThought => info_color(),
                 _ => text_muted(),
             };
-            let mut title = row().w_full().items_center().gap(10.)
-                .child(text(label).font(inter_style(13., 530.).lh(18.)).color(tone));
-            if let Some(ms) = ev.duration_ms {
-                title = title.child(text(format!("{ms} ms")).font(inter_style(12., 420.)).color(text_dim()));
-            }
-            let marker = col().w(14.).items_center().gap(5.).pt(3.)
-                .child(el().size(12., 12.).radius(6.).fill(tone.alpha(0.13)).center()
-                    .child(el().size(6., 6.).radius(3.).fill(tone)))
-                .child(el().w(1.).grow(1.).fill(border_strong()));
-            feed = feed.child(row().key(format!("event-{}", ev.id)).w_full()
-                .gap(14.).items_stretch().child(marker)
-                .child(col().grow(1.).shrink().min_w(0.).gap(5.).pb(23.)
-                    .child(title)
-                    .child(text(body.to_owned()).w_full().wrap()
-                        .font(inter_style(15., 420.).lh(22.)).color(text_primary()))));
+            let result = matches!(ev.kind, TraceEventKind::RunCompleted | TraceEventKind::RunCancelled | TraceEventKind::Error);
+            let title = row().w_full().items_center().gap(8.)
+                .child(if result { crate::art::sidebar_mark(29.) } else { el().size(7.,7.).radius(4.).fill(tone) })
+                .children(result.then(|| text("Mochi").font(inter_style(15.,650.)).color(text_primary())))
+                .child(text(label).font(inter_style(13., 600.).lh(18.)).color(tone));
+            feed = feed.child(col().key(format!("event-{}", ev.id)).w_full()
+                .gap(7.).px(18.).py(15.).mb(10.).radius(14.)
+                .fill(if result { bg_surface() } else { Color::TRANSPARENT })
+                .border_sides([0.,0.,if result { 0. } else { 1. },0.],border_subtle())
+                .child(title)
+                .child(text(body.to_owned()).w_full().wrap()
+                    .font(inter_style(if result { 16. } else { 14. }, 450.).lh(23.)).color(text_primary())));
             continue;
         }
         let (tone, tag) = match ev.kind {

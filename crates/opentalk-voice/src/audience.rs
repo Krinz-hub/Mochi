@@ -313,7 +313,7 @@ fn payload(clean: &str) -> Option<&str> {
     {
         rest = tail;
     }
-    ["opentalk", "opentalk", "opentalk", "opentalk", "dive"]
+    ["mochi", "opentalk", "dive"]
         .iter()
         .find_map(|name| {
             let tail = rest.strip_prefix(name)?;
@@ -504,7 +504,7 @@ fn distinguishes_hindi_hinglish_english_commands_from_background_chatter() {
     assert!(is_command_or_question("bhai youtube kholo", false) || is_command_or_question("youtube kholo", false));
     assert!(is_command_or_question("Open Chrome and search Rust", false));
     assert!(is_command_or_question("What is recursion?", false));
-    assert!(is_command_or_question("Opentalk, pause", false));
+    assert!(is_command_or_question("Mochi, pause", false));
 
     // Ambient chatter, fillers & third-person side talk are blocked.
     assert!(!is_command_or_question("अच्छा", false));
@@ -589,7 +589,7 @@ mod tests {
             "Actually make it green", "No, I meant three", "And then open a terminal",
             "Also, add a title", "With two rows", "Keep going", "Nej, jeg mente tre",
             "Jeg sagde blå", "Og tilføj en overskrift", "Kan du lige åbne Firefox?",
-            "Skift til skrivebord to", "Hej Opentalk, hvad sker der?", "Hey Opentalk, what's that?",
+            "Skift til skrivebord to", "Hej Mochi, hvad sker der?", "Hey Mochi, what's that?",
         ] {
             assert!(can_steer_early(text, true), "partial: {text}");
             assert!(accept_final(text, true), "final: {text}");
@@ -620,10 +620,10 @@ mod tests {
             "Open a terminal",
             "Hey, what time is it?",
             "Type 'hey Sam, please call'",
-            "Hey Opentalk",
+            "Hey Mochi",
             "Okay, close it",
             "Switch to workspace three",
-            "Hey Opentalk, help",
+            "Hey Mochi, help",
             "Search for she said",
             "Go back",
         ] {
@@ -645,11 +645,11 @@ mod tests {
         assert!(direct_request("Draw me a two-story house."));
         assert!(!direct_request("Could you grab my bag?"));
         assert!(!direct_request("I told him to scroll down."));
-        assert!(addressed("Uh, hey Opentalk!"));
-        assert!(!addressed("We talked about Opentalk"));
-        assert!(!can_steer_early("Okay, Opentalk. Star.", true));
-        assert!(!can_steer_early("Hey Opentalk, stop", true));
+        assert!(addressed("Uh, hey Mochi!"));
+        assert!(!addressed("We talked about Mochi"));
+        assert!(!can_steer_early("Okay, Mochi. Star.", true));
+        assert!(!can_steer_early("Hey Mochi, stop", true));
         assert!(!can_steer_early("Open the first link", false));
-        assert!(can_steer_early("Hey Opentalk, open Firefox", false));
+        assert!(can_steer_early("Hey Mochi, open Firefox", false));
     }
 }

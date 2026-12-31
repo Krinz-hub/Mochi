@@ -1542,7 +1542,7 @@ fn is_immediate_stop(text: &str) -> bool {
 fn wait_for_a_possible_correction_but_stop_immediately() {
     assert!(!is_immediate_stop("Wait,"));
     assert!(!is_immediate_stop("Never mind."));
-    for text in ["Stop", "Cancel!", "Opentalk, stop!", "Stop nu", "Afbryd", "Hej Opentalk, annuller"] {
+    for text in ["Stop", "Cancel!", "Mochi, stop!", "Stop nu", "Afbryd", "Hej Mochi, annuller"] {
         assert!(is_immediate_stop(text), "{text}");
     }
     assert!(!is_immediate_stop("Don't stop"));
@@ -1589,10 +1589,10 @@ fn standby_allows_only_scoped_controls() {
     for text in ["stop", "stop listening", "open the app", "quiet mode", "hide output and stop listening"] {
         assert_eq!(monitor_action(text, true, || true), Ignore, "{text}");
     }
-    let request = "Hey Opentalk, what does this mean?";
+    let request = "Hey Mochi, what does this mean?";
     assert_eq!(monitor_action(request, false, || true), Ignore, "playback cannot wake");
     assert_eq!(monitor_action(request, true, || false), Ignore, "speaker rejected");
-    assert_eq!(monitor_action("Hey Opentalk.", true, || true), Wake(String::new()));
+    assert_eq!(monitor_action("Hey Mochi.", true, || true), Wake(String::new()));
     assert_eq!(monitor_action(request, true, || true), Wake("what does this mean?".into()));
 }
 
@@ -1617,7 +1617,7 @@ fn is_cancel_command(text: &str) -> bool {
     let mut command = clean.as_str();
     let prefixes = ["okay ", "ok ", "hey ", "no ", "wait ", "please ", "just "].into_iter();
     #[cfg(target_os = "linux")]
-    let prefixes = prefixes.chain(["opentalk ", "opentalk ", "opentalk ", "opentalk ", "dive ", "hej ", "nej "]);
+    let prefixes = prefixes.chain(["mochi ", "opentalk ", "dive ", "hej ", "nej "]);
     while let Some(rest) = prefixes.clone().find_map(|p| command.strip_prefix(p)) {
         command = rest.trim_start();
     }
@@ -1639,7 +1639,7 @@ fn natural_stop_phrases_cancel_but_other_uses_of_stop_do_not() {
     for text in ["Stop.", "Okay, stop.", "No, wait, stop it!", "Stop please", "stop drawing"] {
         assert!(is_cancel_command(text), "{text}");
     }
-    for text in ["Hey Opentalk, stop!", "Wait!", "Never mind.", "Don't do that", "Stop everything"] {
+    for text in ["Hey Mochi, stop!", "Wait!", "Never mind.", "Don't do that", "Stop everything"] {
         assert_eq!(is_cancel_command(text), cfg!(target_os = "linux"), "{text}");
     }
     for text in ["Stop the music", "Don't stop", "Open the bus stop page", "Okay"] {

@@ -485,7 +485,7 @@ impl RunTrace {
 
     pub fn header_markdown(&self) -> String {
         let mut out = format!(
-            "# Opentalk Run Trace\n\n- **Run ID**: `{}`\n- **Goal**: {}\n- **Model**: `{} / {} ({})`\n- **Started**: `{}`\n",
+            "# Mochi Run Trace\n\n- **Run ID**: `{}`\n- **Goal**: {}\n- **Model**: `{} / {} ({})`\n- **Started**: `{}`\n",
             self.run_id,
             self.goal,
             self.provider,

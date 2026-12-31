@@ -52,11 +52,11 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     }
     let (open_companion, quit) = (Arc::clone(&shared.open_companion), Arc::clone(&shared.quit));
     let logo = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec();
-    let spec = TraySpec::new("opentalk", "Opentalk", TrayIcon::rgba(256, 256, logo))
-        .tooltip("Opentalk · Click to toggle the mic · Right-click to open or quit")
+    let spec = TraySpec::new("opentalk", "Mochi", TrayIcon::rgba(256, 256, logo))
+        .tooltip("Mochi · Click to toggle the mic · Right-click to open or quit")
         .menu(vec![
-            TrayItem::action(TrayCommand::Open.id().to_string(), "Opentalk"),
-            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit Opentalk"),
+            TrayItem::action(TrayCommand::Open.id().to_string(), "Mochi"),
+            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit Mochi"),
         ]);
     let tray = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => send(Input::Toggle),
@@ -72,7 +72,7 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     }
     TRAY_READY.store(tray.is_ok(), Ordering::Release);
 
-    let panel = Panel::spawn("Opentalk Floating Assistant", true, |line| {
+    let panel = Panel::spawn("Mochi Floating Assistant", true, |line| {
         let mut words = line.split_whitespace();
         let kind = words.next().unwrap_or_default();
         let mut num = || {

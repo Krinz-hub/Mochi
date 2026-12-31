@@ -1,4 +1,4 @@
-//! Detects vendor CLIs that are too old for the commands Opentalk runs.
+//! Detects vendor CLIs that are too old for the commands Mochi runs.
 use crate::discovery::{account_env, spawn_cli_command};
 use opentalk_core::ProviderKind;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ pub struct OutdatedCli {
 impl OutdatedCli {
     pub fn message(&self, name: &str) -> String {
         format!(
-            "{name} CLI {} is too old. Opentalk needs {} or later. To update, run: {}",
+            "{name} CLI {} is too old. Mochi needs {} or later. To update, run: {}",
             self.installed, self.required, self.update_command
         )
     }

@@ -805,7 +805,7 @@ pub fn is_self_process(process_name: &str) -> bool {
     )
 }
 
-/// Returns true for any window belonging to Opentalk itself (`opentalk.exe`, companion window,
+/// Returns true for any window belonging to Mochi itself (`opentalk.exe`, companion window,
 /// Dynamic Notch, ghost cursor, or annotation overlay) so the agent NEVER targets or focuses itself.
 pub fn is_self_window(info: &WindowInfo) -> bool {
     if is_self_process(&info.process_name) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or install Opentalk shortcuts in a loaded Hyprland Lua include."""
+"""Preview or install Mochi shortcuts in a loaded Hyprland Lua include."""
 import argparse
 import json
 import os
@@ -13,9 +13,9 @@ END = "-- END Opentalk shortcuts"
 CONTROL = '"$HOME/.local/bin/opentalk" control '
 CONTROL_LINE = f"    local control = '{CONTROL}'"
 ACTIONS = (
-    ("toggle_notch", "toggle-mic", "Space", 65, "Opentalk microphone"),
-    ("dive_lens", "lens", "L", 46, "Opentalk Lens"),
-    ("emergency_stop", "stop", "Escape", 9, "Stop Opentalk"),
+    ("toggle_notch", "toggle-mic", "Space", 65, "Mochi microphone"),
+    ("dive_lens", "lens", "L", 46, "Mochi Lens"),
+    ("emergency_stop", "stop", "Escape", 9, "Stop Mochi"),
 )
 MODIFIERS = (
     ("Alt+Shift", 9), ("Super+Shift", 65), ("Ctrl+Alt+Shift", 13),
@@ -43,7 +43,8 @@ def unmanaged(block, binds):
     lines = set(block.splitlines())
     managed = {
         label: (mask, key, code, CONTROL + command)
-        for _, command, key, code, label in ACTIONS
+        for _, command, key, code, current in ACTIONS
+        for label in (current, current.replace("Mochi", "Opentalk"))
         for mods, mask in MODIFIERS
         if CONTROL_LINE in lines and binding_line(mods, key, command, label) in lines
     }
@@ -59,7 +60,7 @@ def unmanaged(block, binds):
                 # must still reserve the chord, even if its command is identical.
                 del managed[label]
                 continue
-        elif not block and any(label == action[-1] for action in ACTIONS):
+        elif not block and any(label in (action[-1], action[-1].replace("Mochi", "Opentalk")) for action in ACTIONS):
             raise ValueError(f"{label} already exists outside the managed block")
         yield bind
 
@@ -68,7 +69,7 @@ def plan(lua, settings, binds):
     start, marker, rest = lua.partition(BEGIN)
     block, end, tail = rest.partition(END)
     if bool(marker) != bool(end) or lua.count(BEGIN) > 1 or lua.count(END) != int(bool(end)):
-        raise ValueError("Malformed Opentalk block. Check the Lua file.")
+        raise ValueError("Malformed Mochi block. Check the Lua file.")
     existing = list(unmanaged(block, binds))
     lines = [BEGIN, "do", CONTROL_LINE]
     chosen = {}
@@ -103,7 +104,7 @@ def replace(path, text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True, help="Loaded Lua include")
-    parser.add_argument("--apply", action="store_true", help="Write both files with Opentalk closed")
+    parser.add_argument("--apply", action="store_true", help="Write both files with Mochi closed")
     args = parser.parse_args()
     lua = args.config.resolve(strict=True)
     root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -115,7 +116,7 @@ def main():
     for field, chord in chosen.items():
         print(f"{field} = {chord}")
     if not args.apply:
-        print("Preview only. Close Opentalk and use --apply to install.")
+        print("Preview only. Close Mochi and use --apply to install.")
         return
     if not (Path.home() / ".local/bin/opentalk").is_file():
         raise ValueError("Expected ~/.local/bin/opentalk")

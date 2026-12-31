@@ -23,7 +23,7 @@ use tokio::io::AsyncWriteExt;
 const RANGE_WORKERS: usize = 6;
 const RANGE_THRESHOLD: u64 = 8 * 1024 * 1024;
 const SLICE_MAX_ATTEMPTS: usize = 3;
-const USER_AGENT: &str = concat!("Opentalk/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("Mochi/", env!("CARGO_PKG_VERSION"));
 
 type PinnedFile = (&'static str, &'static str, u64, &'static str);
 #[cfg(windows)]

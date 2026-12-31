@@ -54,7 +54,7 @@ async fn warm_model_shootout() -> anyhow::Result<()> {
     let sys = r#"You plan actions for a Windows UI Automation renderer. Output one JSON object only. No external tools or shell. Batch independent actions in order:
 {"thought":"short plan","steps":[{"tool":"click","args":{"id":"e1"}}]}
 Available tools: type_text {id,text,clear,press_enter}, click {id}, toggle {id}, done {summary}."#;
-    let prompt = r#"GOAL: Type 'Opentalk' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.
+    let prompt = r#"GOAL: Type 'Mochi' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.
 UI:
 e2 edit "" @(180,95) [val]
 e3 btn "Submit Query" @(350,95) [inv]

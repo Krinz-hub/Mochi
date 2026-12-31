@@ -1,7 +1,7 @@
 //! Dive 3 built-in MCP server (`opentalk mcp` stdio AND `opentalk mcp --http 127.0.0.1:8787`
 //! Streamable HTTP transport — implements GitHub Issue #5!).
 //!
-//! Exposes Opentalk's pure-Rust UIA observation, execution, Lens, status,
+//! Exposes Mochi's pure-Rust UIA observation, execution, Lens, status,
 //! and emergency-stop controls to Claude Code, Codex, Antigravity, Cursor, OpenCode,
 //! and T3 Code over standard JSON-RPC 2.0 `stdio` or localhost Streamable HTTP —
 //! enforcing `excluded_apps`, `stale_target` re-verification, `confirm_dialog_enabled`,
@@ -34,7 +34,7 @@ pub fn mcp_tool_catalog() -> Value {
         },
         {
             "name": "desktop_act",
-            "description": "Execute a single Opentalk desktop tool (click, type_text, open_url, open_app, switch_tab, hotkey, scroll, screenshot, show_numbers, click_number, etc.) with live UIA stale_target and privacy guards.",
+            "description": "Execute a single Mochi desktop tool (click, type_text, open_url, open_app, switch_tab, hotkey, scroll, screenshot, show_numbers, click_number, etc.) with live UIA stale_target and privacy guards.",
             "inputSchema": {
                 "type": "object",
                 "required": ["tool"],
@@ -51,7 +51,7 @@ pub fn mcp_tool_catalog() -> Value {
         },
         {
             "name": "desktop_status",
-            "description": "Return Opentalk version, foreground window metadata, and active privacy/safety settings.",
+            "description": "Return Mochi version, foreground window metadata, and active privacy/safety settings.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -494,10 +494,10 @@ pub async fn run_http_server(bind_addr: &str) -> Result<()> {
     let listener = TcpListener::bind(bind_addr)
         .await
         .with_context(|| format!("Failed to bind MCP Streamable HTTP server on {bind_addr}"))?;
-    tracing::info!("Opentalk MCP Streamable HTTP listening on http://{bind_addr}/mcp (Bearer auth enabled)");
-    eprintln!("Opentalk MCP Streamable HTTP listening on http://{bind_addr}/mcp");
+    tracing::info!("Mochi MCP Streamable HTTP listening on http://{bind_addr}/mcp (Bearer auth enabled)");
+    eprintln!("Mochi MCP Streamable HTTP listening on http://{bind_addr}/mcp");
     if generated {
-        eprintln!("Opentalk MCP Bearer Token (pass as Authorization: Bearer <token>): {token}");
+        eprintln!("Mochi MCP Bearer Token (pass as Authorization: Bearer <token>): {token}");
     }
 
     loop {

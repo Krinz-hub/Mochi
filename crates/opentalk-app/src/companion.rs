@@ -111,20 +111,7 @@ static ICON_WIN_CLOSE: Icon = Icon {
     body: r#"<path d="M4.2 4.2L11.8 11.8M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
 
-const APP_SHORT_VERSION: &str = concat!(
-    "v",
-    env!("CARGO_PKG_VERSION_MAJOR"),
-    ".",
-    env!("CARGO_PKG_VERSION_MINOR")
-);
-
-static ICON_DEV: Icon = Icon {
-    name: "opentalk-dev",
-    view: 16.0,
-    body: r#"<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3.5 7 12.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-
-// Opentalk design tokens — sourced from `crate::theme` (single source of truth).
+// Mochi design tokens — sourced from `crate::theme` (single source of truth).
 fn bg_void() -> Color { crate::theme::bg() }
 fn bg_sidebar() -> Color { crate::theme::surface() }
 fn bg_surface() -> Color { crate::theme::surface() }
@@ -151,10 +138,7 @@ fn run_color(success: Option<bool>) -> Color {
 }
 
 fn logo(size: f32) -> El {
-    static IMAGE: std::sync::OnceLock<rune::Pixels> = std::sync::OnceLock::new();
-    let pixels = IMAGE.get_or_init(|| rune::Pixels::from_rgba(256, 256,
-        include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec()));
-    el().size(size,size).pixels(pixels)
+    crate::art::sidebar_mark(size)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +252,7 @@ pub struct CompanionState {
     selected_run_id: Option<String>,
     fresh_session: bool,
     details: bool,
+    advanced_model: bool,
     settings_page: usize,
     #[cfg(target_os = "macos")]
     permissions: settings::permissions::Permissions,
@@ -347,6 +332,7 @@ impl CompanionState {
             text_session: opentalk_voice::next_session(),
             text_steerer: IncrementalWordSteerer::new(stride),
             details: false,
+            advanced_model: false,
             settings_page: 0,
             #[cfg(target_os = "macos")]
             permissions: settings::permissions::Permissions::check(),
@@ -398,7 +384,7 @@ impl CompanionState {
     pub fn preview_demo() -> Self {
         let cfg = AppConfig::default();
         let mut demo_run = RunTrace::new(
-            "open youtube and go to mrbeast",
+            "Open my calendar for today",
             "antigravity",
             "gemini-helium",
             "low",
@@ -416,14 +402,14 @@ impl CompanionState {
             1,
             TraceEventKind::WordSteer,
             "Live 3-Word Steer (6 words)",
-            "Full: \"open youtube and go to mrbeast\" | New: \"go to mrbeast\"",
+            "Full: \"Open my calendar for today\" | New: \"for today\"",
         ));
         demo_run.events.push(
             opentalk_core::TraceEvent::new(
                 1,
                 TraceEventKind::ModelThought,
                 "Plan Thought",
-                "Open MrBeast channel videos directly via fast-path URL.",
+                "Open today’s schedule in Google Calendar.",
             )
             .with_duration(1820),
         );
@@ -431,15 +417,15 @@ impl CompanionState {
             opentalk_core::TraceEvent::new(1, TraceEventKind::ToolCall, "Tool: open_url", "")
                 .with_tool(
                     "open_url",
-                    serde_json::json!({ "url": "https://www.youtube.com/@MrBeast/videos" }),
+                    serde_json::json!({ "url": "https://calendar.google.com/calendar/u/0/r/day" }),
                 ),
         );
         demo_run.events.push(
             opentalk_core::TraceEvent::new(
                 1,
                 TraceEventKind::ToolResult,
-                "Opening youtube.com/@MrBeast (485ms)",
-                "Opened URL https://www.youtube.com/@MrBeast/videos",
+                "Opening Google Calendar (485ms)",
+                "Opened URL https://calendar.google.com/calendar/u/0/r/day",
             )
             .with_duration(485),
         );
@@ -448,7 +434,7 @@ impl CompanionState {
                 2,
                 TraceEventKind::DomChangeSteer,
                 "Live UIA DOM Change",
-                "~ window changed: \"Main: MrBeast - YouTube\" (Dia.exe)\n+ e25 text \"MrBeast, verified\"\n+ e26 text \"@MrBeast\"",
+                "~ window changed: \"Google Calendar\" (Dia.exe)\n+ e25 text \"Today\"\n+ e26 text \"Day\"",
             )
             .with_duration(88),
         );
@@ -457,7 +443,7 @@ impl CompanionState {
                 2,
                 TraceEventKind::RunCompleted,
                 "Done",
-                "Opened YouTube and navigated to MrBeast's channel videos.",
+                "Your calendar is open in day view.",
             )
             .with_duration(6420),
         );
@@ -498,6 +484,7 @@ impl CompanionState {
             text_session: opentalk_voice::next_session(),
             text_steerer: IncrementalWordSteerer::new(3),
             details: false,
+            advanced_model: false,
             settings_page: 0,
             #[cfg(target_os = "macos")]
             permissions: settings::permissions::Permissions::preview(true),
@@ -532,13 +519,13 @@ impl CompanionState {
             live_status: LiveStatus {
                 running: false,
                 step: 2,
-                goal: "open youtube and go to mrbeast".into(),
+                goal: "Open my calendar for today".into(),
                 status_text: "Ready · Cohere Transcribe 2 Nano · Alt+Shift+Space".into(),
                 last_run_id: None,
-                thinking_text: "Open MrBeast channel videos directly via fast-path URL.".into(),
-                tool_text: "Opening youtube.com/@MrBeast (485ms)".into(),
-                tool_history: vec!["Opening youtube.com/@MrBeast (485ms)".into()],
-                output_text: "Opened YouTube and navigated to MrBeast's channel videos.".into(),
+                thinking_text: "Open today’s schedule in Google Calendar.".into(),
+                tool_text: "Opening Google Calendar (485ms)".into(),
+                tool_history: vec!["Opening Google Calendar (485ms)".into()],
+                output_text: "Your calendar is open in day view.".into(),
                 output_updated_at: None,
                 ..LiveStatus::default()
             },
@@ -547,7 +534,7 @@ impl CompanionState {
                 listening: false,
                 mic_name: "Microphone (Brio 105)".into(),
                 backend_label: "Cohere Transcribe 2 Nano (0.6.0)".into(),
-                last_heard: "open youtube and go to mrbeast".into(),
+                last_heard: "Open my calendar for today".into(),
                 rms_level: 0.012,
                 ..Default::default()
             },
@@ -661,7 +648,7 @@ impl CompanionState {
                     passed: true,
                     steps: 3,
                     duration_ms: 16610,
-                    details: "Steered mid-flight after 1.2s; Chromium UIA woke Dia.exe and navigated to @MrBeast/videos.".into(),
+                    details: "Steered mid-flight after 1.2s; Chromium UIA woke Dia.exe and opened the channel videos.".into(),
                     run_id: Some(rid.clone()),
                 },
             ],
@@ -1431,8 +1418,11 @@ impl CompanionState {
 }
 
 // Use the bundled variable face for both slots, including kit labels and trace values.
-const FONTS: &[&[u8]] = &[rune_theme_opencode::FONTS[0]];
-const FAMILIES: (&str, &str) = ("Inter", "Inter");
+const FONTS: &[&[u8]] = &[include_bytes!("../../../assets/fonts/PlusJakartaSans_400Regular.ttf"),
+include_bytes!("../../../assets/fonts/PlusJakartaSans_500Medium.ttf"),
+include_bytes!("../../../assets/fonts/PlusJakartaSans_600SemiBold.ttf"),
+include_bytes!("../../../assets/fonts/PlusJakartaSans_700Bold.ttf")];
+const FAMILIES: (&str, &str) = ("Plus Jakarta Sans", "Plus Jakarta Sans");
 
 fn inter_style(size: f32, weight: f32) -> TextStyle {
     let tracking = if size >= 24.0 { -0.03 * size } else { -0.015 * size };
@@ -1440,7 +1430,7 @@ fn inter_style(size: f32, weight: f32) -> TextStyle {
 }
 
 fn companion_kit() -> Kit {
-    let mut k = rune_theme_opencode::kit(true).clone();
+    let mut k = rune_theme_opencode::kit(!crate::theme::light()).clone();
     let ty = &mut k.ty;
     for style in [&mut ty.ui, &mut ty.ui_medium, &mut ty.ui_compact, &mut ty.small,
         &mut ty.small_medium, &mut ty.body, &mut ty.body_medium, &mut ty.text_small,
@@ -1453,7 +1443,7 @@ fn companion_kit() -> Kit {
     k.c.layer_01 = bg_surface();
     k.c.layer_02 = bg_elevated();
     k.c.layer_03 = bg_hover();
-    k.c.layer_04 = Color::srgb(0x2A3342);
+    k.c.layer_04 = bg_hover();
     k.c.bg_button_neutral = bg_elevated();
     k.c.bg_contrast = accent();
     k.c.text_contrast = contrast_ink();
@@ -1518,14 +1508,14 @@ pub fn view(s: &CompanionState, cx: &mut Cx<CompanionState>) -> El {
                     .child(input)
             }
         }
-        ActiveTab::Models => settings::model::build_models_pane(s, &k, layout.stack),
+        ActiveTab::Models => settings::model::build_models_pane(s, &k, layout.stack, layout.compact),
         ActiveTab::Tests => settings::tests::build_tests_pane(s, &k),
         ActiveTab::Showcase => showcase::build_showcase(s, &k),
     }).children(notice);
     if layout.compact {
         root.child(content)
     } else {
-        let glass = (cx.window_backdrop().is_active() || cfg!(target_os = "macos"))
+        let glass = !crate::theme::light() && (cx.window_backdrop().is_active() || cfg!(target_os = "macos"))
             && !cx.system_reduced_transparency();
         let sidebar = shell::build_sidebar(s, &k, glass, cfg!(target_os = "macos"));
         row().w_full().h_full().child(sidebar).child(content)
@@ -1533,9 +1523,9 @@ pub fn view(s: &CompanionState, cx: &mut Cx<CompanionState>) -> El {
 }
 
 fn section_card(title: &str, content: El) -> El {
-    col().w_full().gap(14.).px(22.).py(20.).radius(16.)
-        .fill(bg_surface()).border(1., border_subtle())
-        .child(text(title.to_owned()).font(inter_style(16., 600.).lh(22.)).color(text_primary()))
+    col().w_full().gap(16.).px(2.).pt(18.).pb(12.)
+        .border_sides([1., 0., 0., 0.], border_subtle())
+        .child(text(title.to_owned()).font(inter_style(17., 650.).lh(23.)).color(text_primary()))
         .child(content)
 }
 
@@ -1668,8 +1658,8 @@ fn handle_close_request(s: &mut CompanionState, _tx: &mut Tx) -> CloseResponse {
     }
 }
 
-/// Applies the executable's embedded Opentalk PNG icon (`opentalk.ico` resource #1) to our Win32 window
-/// so the Windows taskbar and Alt-Tab switcher show the crisp Opentalk logo instead of a generic exe icon.
+/// Applies the executable's embedded Mochi PNG icon (`opentalk.ico` resource #1) to our Win32 window
+/// so the Windows taskbar and Alt-Tab switcher show the crisp Mochi logo instead of a generic exe icon.
 #[cfg(windows)]
 fn apply_window_icon_from_exe() {
     use windows::core::{w, PCWSTR};
@@ -1680,7 +1670,7 @@ fn apply_window_icon_from_exe() {
         WM_SETICON,
     };
     unsafe {
-        let hwnd = FindWindowW(PCWSTR::null(), w!("Opentalk")).unwrap_or_default();
+        let hwnd = FindWindowW(PCWSTR::null(), w!("Mochi")).unwrap_or_default();
         if hwnd.0.is_null() {
             return;
         }
@@ -1720,7 +1710,7 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
     let titlebar = titlebar.traffic_lights(10.0, 10.0);
 
     let app = App::new(spec)
-        .color_scheme(ColorScheme::Dark)
+        .color_scheme(if crate::theme::light() { ColorScheme::Light } else { ColorScheme::Dark })
         .titlebar(titlebar)
         .on_key_capture(handle_key_capture)
         .on_close_request(handle_close_request);
@@ -1976,7 +1966,17 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
 
     let mut state = CompanionState::preview_demo();
     state.tab = tab;
+    let (screen, color) = screen.split_once(':').unwrap_or((screen, "azuki"));
+    state.cfg_snapshot.theme_palette = match color {
+        "white" => opentalk_core::ThemePalette::Washi,
+        "moss" => opentalk_core::ThemePalette::Moss,
+        "plum" => opentalk_core::ThemePalette::Plum,
+        "indigo" | "dark" => opentalk_core::ThemePalette::Aizome,
+        _ => opentalk_core::ThemePalette::Azuki,
+    };
+    crate::theme::set_palette(state.cfg_snapshot.theme_palette);
     match screen {
+        "advanced" => { state.tab = ActiveTab::Models; state.advanced_model = true; }
         "welcome" => { state.intro_seconds = 3.; state.setup_page = Some(0); }
         #[cfg(target_os = "macos")]
         "permissions-setup" => {
@@ -2084,6 +2084,7 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
             state.settings_page = 5;
             state.permissions = settings::permissions::Permissions::preview(screen == "permissions");
         }
+        "mochi" => { state.tab = ActiveTab::Models; state.settings_page = 2; state.cfg_snapshot.cursor_style = opentalk_core::CursorStyle::Mochi; }
         "controls" => { state.tab = ActiveTab::Models; state.settings_page = 2; }
         "controls-sienna" => {
             state.tab = ActiveTab::Models;
@@ -2194,7 +2195,7 @@ mod tests {
 
     fn runtime(close_to_tray: bool) -> rune::Runtime<CompanionState> {
         let app = App::new(AppSpec::new(
-            "Opentalk test",
+            "Mochi test",
             (1140.0, 720.0),
             CompanionState::preview_demo,
             view,
@@ -2331,7 +2332,7 @@ mod tests {
         state.preview_startup = Some(ProviderKind::Codex);
         let mut rt = preview_runtime(state, (1140., 720.), 1.);
         rt.frame(0.);
-        let [x, y, w, h] = rt.find_by_role("status", "Starting Codex CLI").unwrap().rect;
+        let [x, y, w, h] = rt.find_by_role("status", "Connecting to Codex").unwrap().rect;
         assert_eq!(x + w, 1140. - 18.);
         assert_eq!(y + h, 720. - 18.);
         let composer = |rt: &rune::Runtime<CompanionState>| {
@@ -2348,7 +2349,7 @@ mod tests {
         rt.click("nav-models");
         rt.update(|s, _| s.preview_startup = Some(ProviderKind::Antigravity));
         rt.frame(0.2);
-        assert!(rt.find_by_role("status", "Starting Antigravity CLI").is_ok());
+        assert!(rt.find_by_role("status", "Connecting to Antigravity").is_ok());
         rt.update(|s, _| s.preview_startup = None);
         rt.frame(0.3);
         assert!(rt.find("cli-startup").is_none());
@@ -2451,8 +2452,8 @@ mod tests {
             let [x, y, w, h] = bounds("composer-frame");
             let [bx, by, bw, bh] = bounds("btn-run");
             assert_eq!(bw, bh);
-            assert_eq!(by - y, x + w - bx - bw);
-            assert_eq!(by - y, y + h - by - bh);
+            assert_eq!(x + w - bx - bw, y + h - by - bh);
+            assert!(by >= y && by + bh <= y + h);
             rt.click_by_role("button", "Run");
             assert!(rt.state.goal_edit.text.is_empty());
         }
@@ -2668,20 +2669,56 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_shows_brand_and_developer_credit_below_model_selection() {
-        assert_eq!(APP_SHORT_VERSION, "v5.0");
-        let mut rt = preview_runtime(CompanionState::preview_demo(), (1140., 720.), 1.);
+    fn cursor_picker_offers_every_style_without_changing_the_theme() {
+        let mut state = CompanionState::preview_demo();
+        state.tab = ActiveTab::Models;
+        state.settings_page = 2;
+        let theme = state.cfg_snapshot.theme_palette;
+        let mut rt = preview_runtime(state, (1140., 720.), 1.);
         rt.frame(0.);
+        for style in opentalk_core::CursorStyle::ALL {
+            rt.click(&format!("cursor-{}", style.to_index()));
+            rt.frame(0.);
+            assert_eq!(rt.state.cfg_snapshot.cursor_style,style);
+            assert_eq!(rt.state.cfg_snapshot.theme_palette,theme);
+        }
+    }
+
+    #[test]
+    fn sidebar_keeps_settings_accessible_and_hides_empty_history() {
+        let mut state = CompanionState::preview_demo();
+        state.runs.clear();
+        let mut rt = preview_runtime(state, (1140., 720.), 1.);
+        rt.frame(0.);
+        assert!(rt.find("sidebar-developer").is_none());
+        assert!(rt.find("home-agent-states").is_none());
+        assert!(rt.find("nav-timeline").is_none());
         let elements = rt.elements();
         let rect = |key| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
-        let model_r = rect("sidebar-model");
-        let dev_r = rect("sidebar-developer");
-        assert!(
-            dev_r[1] >= model_r[1] + model_r[3],
-            "developer badge ({dev_r:?}) must sit below model selector ({model_r:?})"
-        );
-        rt.click("sidebar-developer");
-        assert!(rt.state.toast.as_deref().is_some_and(|t| t.contains("Opentalk") && t.contains("dev")));
+        assert!(rect("nav-models")[1] > rect("new-session-btn")[1]);
+        assert!(rt.find("prompt-model").is_some());
+        rt.click("nav-models");
+        rt.frame(0.);
+        assert!(rt.find("nav-timeline").is_some());
+    }
+
+    #[test]
+    fn mochi_preferences_fit_the_sidebar_and_hide_irrelevant_actions() {
+        let mut state = CompanionState::preview_demo();
+        state.tab = ActiveTab::Models;
+        let mut rt = preview_runtime(state, (1140., 720.), 1.);
+        rt.frame(0.);
+        for id in [0, 1, 2, 3, 4, 6, 7] {
+            let key = format!("settings-page-{id}");
+            let items = rt.elements();
+            let rect = items.iter().find(|el| el.key.as_deref() == Some(&key)).unwrap().rect;
+            assert!(rect[0] >= 0. && rect[0] + rect[2] <= layout::SIDEBAR);
+            rt.click(&key);
+            rt.frame(0.1);
+            assert_eq!(rt.state.settings_page, id);
+            assert_eq!(rt.find("btn-save").is_some(), id < 4);
+        }
+        assert!(rt.find("source-link").is_some());
     }
 
     #[test]

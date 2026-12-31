@@ -19,7 +19,7 @@ install -Dm644 "$(dirname "$0")/../assets/cursor.png" "$data/icons/hicolor/256x2
 cat > "$data/applications/opentalk.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Opentalk
+Name=Mochi
 Exec="$dest"
 Icon=opentalk
 Terminal=false

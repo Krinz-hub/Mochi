@@ -801,7 +801,7 @@ fn pick_free_loopback_port() -> Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
-const LIVE_EYES_SYSTEM_PROMPT: &str = "You are Opentalk's fast local visual observer. \
+const LIVE_EYES_SYSTEM_PROMPT: &str = "You are Mochi's fast local visual observer. \
 Describe the live desktop screen in ONE concise factual line (<=35 words, no markdown, no reasoning): \
 VIEW: <active page/app/view> | VISIBLE: <key visual controls, overlays, modals, canvases, or badges> | STATE: <ready|loading|popup|blocked>.";
 
@@ -1104,7 +1104,7 @@ mod tests {
     fn dive_vision_uses_high_res_token_budget_and_extracts_bounded_visual_points() {
         assert_eq!(vision_max_tokens_for(true), "768");
         assert_eq!(vision_max_tokens_for(false), "1024");
-        let p = build_live_eyes_prompt("GitHub - Opentalk", "highlight stars", "<__media__>");
+        let p = build_live_eyes_prompt("GitHub - Mochi", "highlight stars", "<__media__>");
         assert!(p.contains("<__media__>") && p.ends_with("<think>\n\n</think>\n"));
         let mut d = crate::ril::parse_reflex_ril("«click!500,250»").unwrap();
         crate::ril::scale_normalized_vision_decision(&mut d, (100, 200, 1100, 1200));

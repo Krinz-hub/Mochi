@@ -73,14 +73,14 @@ impl MemoryStore {
         if !scratch.exists() {
             fs::write(
                 &scratch,
-                "# Opentalk Working Scratchpad\n\nActive tasks, drafts, and mid-task context.\n",
+                "# Mochi Working Scratchpad\n\nActive tasks, drafts, and mid-task context.\n",
             )?;
         }
         let mem = self.root.join("memory.md");
         if !mem.exists() {
             fs::write(
                 &mem,
-                "# Opentalk Long-Term Memory\n\nSaved facts, messages, people, and notes across sessions.\n",
+                "# Mochi Long-Term Memory\n\nSaved facts, messages, people, and notes across sessions.\n",
             )?;
         }
         Ok(())
@@ -282,8 +282,8 @@ impl MemoryStore {
         let proc_low = process_name.trim().to_ascii_lowercase();
         let win_trim = window_title.trim();
         let tab_trim = tab_title.trim();
-        if matches!(proc_low.as_str(), "opentalk.exe" | "opentalk")
-            || win_trim.eq_ignore_ascii_case("opentalk")
+        if matches!(proc_low.as_str(), "opentalk.exe" | "opentalk" | "mochi" | "mochi.exe")
+            || win_trim.eq_ignore_ascii_case("opentalk") || win_trim.eq_ignore_ascii_case("mochi")
             || (tab_trim.is_empty() && win_trim.is_empty() && url.is_none())
         {
             return;
@@ -453,7 +453,7 @@ impl MemoryStore {
             let blocks = split_markdown_blocks(&scratch);
             let mut active: Vec<String> = blocks
                 .into_iter()
-                .filter(|(h, b)| !h.starts_with("# Opentalk") && !h.starts_with("# Opentalk") && !b.trim().is_empty())
+                .filter(|(h, b)| !h.starts_with("# Mochi") && !h.starts_with("# Opentalk") && !b.trim().is_empty())
                 .rev()
                 .take(4)
                 .map(|(h, b)| {
@@ -831,7 +831,7 @@ mod tests {
             "Main: (39) lofi music - YouTube",
             "Dia.exe",
         );
-        store.record_visit(None, "Opentalk", "Opentalk", "opentalk.exe");
+        store.record_visit(None, "Mochi", "Mochi", "opentalk.exe");
 
         let yt_tabs = store.lookup_recent_tab_titles("youtube");
         assert!(yt_tabs.iter().any(|t| t == "(39) lofi music"));
@@ -842,7 +842,7 @@ mod tests {
         assert!(ctx2.contains("[RECENT TABS & APPS"));
         assert!(ctx2.contains("web.whatsapp.com"));
         assert!(ctx2.contains("(39) lofi music"));
-        assert!(!ctx2.contains("Opentalk"));
+        assert!(!ctx2.contains("Mochi"));
 
         // Verify clear_all wipes scratchpad, long-term memory, session log, notes, and recent tabs!
         store.save("note", "Project Ideas", "Some saved topic note").unwrap();

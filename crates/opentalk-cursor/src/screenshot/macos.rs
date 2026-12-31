@@ -17,7 +17,7 @@ use std::ptr::NonNull;
 use std::sync::mpsc;
 use std::time::Duration;
 
-const RECORDING_HELP: &str = "Screen Recording permission is off. Open System Settings > Privacy & Security > Screen & System Audio Recording, enable the app running Opentalk (your terminal when started from one), then restart it. If it is already on, it may belong to an older build: press Reset in Opentalk under Settings > Permissions, or run `tccutil reset ScreenCapture com.opentalk.app` in Terminal, then reopen Opentalk and allow access again.";
+const RECORDING_HELP: &str = "Screen Recording permission is off. Open System Settings > Privacy & Security > Screen & System Audio Recording, enable the app running Mochi (your terminal when started from one), then restart it. If it is already on, it may belong to an older build: press Reset in Mochi under Settings > Permissions, or run `tccutil reset ScreenCapture com.opentalk.app` in Terminal, then reopen Mochi and allow access again.";
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub fn can_record_screen() -> bool {

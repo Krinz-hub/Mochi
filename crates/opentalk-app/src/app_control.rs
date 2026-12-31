@@ -1,4 +1,4 @@
-//! Carries out spoken or typed commands that control Opentalk itself.
+//! Carries out spoken or typed commands that control Mochi itself.
 use opentalk_core::{AppCommand, AppConfig, SteeringHub};
 use opentalk_voice::VoiceEngine;
 use parking_lot::RwLock;
@@ -77,7 +77,7 @@ fn commands_reach_the_microphone_the_saved_settings_and_the_window() {
     spawn(&rt, &hub, voice.clone(), Arc::clone(&config), Arc::clone(&open));
     voice.start_listening();
 
-    let commands = opentalk_core::app_command::parse("Stop listening, hide the notch and open Opentalk").unwrap();
+    let commands = opentalk_core::app_command::parse("Stop listening, hide the notch and open Mochi").unwrap();
     assert!(hub.send_app_commands(&commands));
     for _ in 0..50 {
         if open.load(Ordering::SeqCst) { break; }

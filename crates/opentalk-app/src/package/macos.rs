@@ -1,4 +1,4 @@
-//! `Opentalk.app`. The release asset is a zip of the bundle.
+//! `Mochi.app`. The release asset is a zip of the bundle.
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -7,6 +7,7 @@ use std::{
 };
 
 pub const ASSET: &str = "Opentalk-macOS-arm64.zip";
+// The updater archive keeps its historical layout for existing installations.
 const BUNDLE: &str = "Opentalk.app";
 
 /// The running bundle, or an error for a bare `opentalk` binary.
@@ -15,7 +16,7 @@ pub fn installed_path() -> Result<PathBuf> {
     exe.ancestors()
         .find(|p| p.extension().is_some_and(|e| e == "app"))
         .map(Path::to_owned)
-        .context("Move Opentalk to Applications to install updates")
+        .context("Move Mochi to Applications to install updates")
 }
 
 pub fn updates_dir() -> Result<PathBuf> {
@@ -29,16 +30,50 @@ pub fn updates_dir() -> Result<PathBuf> {
 pub fn replace_bundle(target: &Path, archive: &Path) -> Result<()> {
     let folder = target.parent().context("Missing installation folder")?;
     let stage = folder.join(format!(".opentalk-update-{}", std::process::id()));
-    fs::create_dir(&stage).context("Opentalk cannot write to its folder. Move it to Applications.")?;
+    fs::create_dir(&stage).context("Mochi cannot write to its folder. Move it to Applications.")?;
     let result = swap(target, archive, &stage);
-    let _ = fs::remove_dir_all(&stage);
+    if target.exists() || !stage.join("previous.app").exists() {
+        let _ = fs::remove_dir_all(&stage);
+    }
     result
+}
+
+// TCC grants belong to the signed app identity. Keep both the bundle ID
+// and the previous designated requirement across certificate renewals.
+fn designated_requirement(bundle: &Path) -> Result<String> {
+    let status = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "--deep",
+            r#"-R=identifier "com.opentalk.app" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#])
+        .arg(bundle).status()?;
+    ensure!(status.success(), "Mochi needs a valid Developer ID signature. Install the signed release once before using automatic updates.");
+    let output = Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(bundle).output()?;
+    ensure!(output.status.success(), "Could not read the app signing requirement");
+    let raw = String::from_utf8(output.stdout)?;
+    let req = raw.lines().find_map(|line| line.strip_prefix("designated => "))
+        .filter(|line| !line.is_empty()).context("Missing signing requirement")?;
+    Ok(req.to_owned())
+}
+
+fn verify_continuity(current: &Path, next: &Path) -> Result<()> {
+    let old = designated_requirement(current)?;
+    let new = designated_requirement(next)?;
+    for (bundle, requirement) in [(next, old), (current, new)] {
+        let status = Command::new("/usr/bin/codesign").args(["--verify", "--strict"])
+            .arg(format!("-R={requirement}")).arg(bundle).status()?;
+        ensure!(status.success(), "Update stopped because the app signing identity changed. Your installed app is unchanged.");
+    }
+    Ok(())
 }
 
 fn swap(target: &Path, archive: &Path, stage: &Path) -> Result<()> {
     let status = Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(archive).arg(stage).status()?;
     let next = stage.join(BUNDLE);
     ensure!(status.success() && next.is_dir(), "The update could not be unpacked");
+    verify_continuity(target, &next)?;
+    replace_verified(target, &next, stage)
+}
+
+fn replace_verified(target: &Path, next: &Path, stage: &Path) -> Result<()> {
     let previous = stage.join("previous.app");
     fs::rename(target, &previous)?;
     if let Err(err) = fs::rename(&next, target) {
@@ -50,14 +85,14 @@ fn swap(target: &Path, archive: &Path, stage: &Path) -> Result<()> {
 
 pub fn launch(bundle: &Path) -> Result<()> {
     let status = Command::new("/usr/bin/open").arg("-n").arg(bundle).status()?;
-    ensure!(status.success(), "Opentalk was updated. Open it again.");
+    ensure!(status.success(), "Mochi was updated. Open it again.");
     Ok(())
 }
 
 pub fn report_error(error: &anyhow::Error) {
     tracing::error!("{error:#}");
     let _ = Command::new("/usr/bin/osascript")
-        .args(["-e", "on run argv", "-e", "display alert \"Opentalk\" message (item 1 of argv)", "-e", "end run"])
+        .args(["-e", "on run argv", "-e", "display alert \"Mochi\" message (item 1 of argv)", "-e", "end run"])
         .arg(format!("{error:#}"))
         .status();
 }
@@ -77,7 +112,10 @@ fn update_swaps_the_bundle_and_keeps_it_when_the_archive_is_bad() -> Result<()> 
 
     let status = Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent"]).arg(&built).arg(&zip).status()?;
     ensure!(status.success(), "ditto failed");
-    replace_bundle(&installed, &zip)?;
+    // A well-formed but unsigned archive must never replace the app.
+    assert!(replace_bundle(&installed, &zip).is_err());
+    assert_eq!(fs::read_to_string(installed.join("app"))?, "old");
+    replace_verified(&installed, &built, &root)?;
     assert_eq!(fs::read_to_string(installed.join("app"))?, "new");
     assert_eq!(fs::read_dir(root.join("Applications"))?.count(), 1);
     fs::remove_dir_all(root)?;

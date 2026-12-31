@@ -79,9 +79,18 @@ impl ShotTransform {
     pub fn to_screen_point(self, ix: f64, iy: f64) -> (i32, i32) {
         let iw = self.img_width.max(1) as f64;
         let ih = self.img_height.max(1) as f64;
-        let x = self.orig_left + ((ix * self.orig_width as f64) / iw).round() as i32;
-        let y = self.orig_top + ((iy * self.orig_height as f64) / ih).round() as i32;
+        let x = self.orig_left.saturating_add(((ix.clamp(0., iw) / iw) * self.orig_width as f64).round() as i32);
+        let y = self.orig_top.saturating_add(((iy.clamp(0., ih) / ih) * self.orig_height as f64).round() as i32);
         (x, y)
+    }
+
+    fn click_point(self, ix: f64, iy: f64) -> Result<(i32,i32)> {
+        anyhow::ensure!((0.0..self.img_width as f64).contains(&ix)
+            && (0.0..self.img_height as f64).contains(&iy)
+            && self.orig_width > 0 && self.orig_height > 0, "Click is outside the screenshot");
+        let (x,y) = self.to_screen_point(ix,iy);
+        Ok((x.min(self.orig_left.saturating_add(self.orig_width - 1)),
+            y.min(self.orig_top.saturating_add(self.orig_height - 1))))
     }
 
     pub fn to_screen_rect(self, ix1: f64, iy1: f64, ix2: f64, iy2: f64) -> (i32, i32, i32, i32) {
@@ -179,7 +188,7 @@ pub(crate) fn action_label(tool: &str) -> &'static str {
         "show_numbers" => "Showing numbers",
         "hide_numbers" => "Hiding numbers",
         "click_number" => "Clicking number",
-        "app_control" => "Updating Opentalk",
+        "app_control" => "Updating Mochi",
         "inspect" => "Reading controls",
         "wait" | "watch_dom" => "Watching for changes",
         "memory_save" => "Saving memory",
@@ -223,18 +232,18 @@ pub(crate) fn action_caption(tool: &str, args: &Value) -> String {
     if target.is_empty() { action_label(tool).into() } else { format!("{verb} {}", short_label(target, 30)) }
 }
 
-/// Hands a command for Opentalk itself to the app and says what happens next.
+/// Hands a command for Mochi itself to the app and says what happens next.
 fn app_control(args: &Value, hub: Option<&SteeringHub>) -> Result<&'static str> {
     let action = args["action"].as_str().unwrap_or("");
     let command = AppCommand::from_id(action).ok_or_else(|| anyhow!("unknown app_control action '{action}'"))?;
-    anyhow::ensure!(hub.is_some_and(|hub| hub.send_app_commands(&[command])), "Opentalk's window and notch are not running");
+    anyhow::ensure!(hub.is_some_and(|hub| hub.send_app_commands(&[command])), "Mochi's window and notch are not running");
     Ok(match command {
         AppCommand::StopListening => "Listening stops when the user finishes this sentence.",
         AppCommand::HideNotch => "Hid the notch.",
         AppCommand::HideOutput => "Dismissed the current reply.",
         AppCommand::StopSpeaking => "Stopped reading aloud.",
         AppCommand::ShowNotch => "The notch is visible.",
-        AppCommand::OpenWindow => "Opened the Opentalk window.",
+        AppCommand::OpenWindow => "Opened the Mochi window.",
     })
 }
 
@@ -509,7 +518,7 @@ impl ToolExecutor {
                 let target_low = raw_target.to_ascii_lowercase();
                 if is_self_target_query(&target_low) {
                     return Err(anyhow!(
-                        "Never switch to Opentalk's own window; target the user's browser tab or app instead"
+                        "Never switch to Mochi's own window; target the user's browser tab or app instead"
                     ));
                 }
                 let fallback_url = args
@@ -630,7 +639,7 @@ impl ToolExecutor {
                 let app_low = app.to_ascii_lowercase();
                 if is_self_target_query(&app_low) {
                     return Err(anyhow!(
-                        "Opentalk is already running as the overlay agent — never launch or focus Opentalk's own window; target the user's app or browser instead"
+                        "Mochi is already running as the overlay agent — never launch or focus Mochi's own window; target the user's app or browser instead"
                     ));
                 }
                 let window_keys = app_window_keys(app, &self.apps);
@@ -859,7 +868,7 @@ impl ToolExecutor {
                 );
                 if is_self_target_query(&title_q) && !is_minimize_or_close {
                     return Err(anyhow!(
-                        "Cannot focus/open Opentalk's own window — focus the user's browser or target app instead"
+                        "Cannot focus/open Mochi's own window — focus the user's browser or target app instead"
                     ));
                 }
                 let is_generic_browser = matches!(
@@ -869,7 +878,7 @@ impl ToolExecutor {
                 let wins = self.uia.list_windows().await?;
                 let target_opt = if title_q.is_empty() {
                     wins.into_iter().find(|w| w.is_foreground).or_else(|| {
-                        // Allow minimizing/closing if Opentalk's companion window happens to be foreground
+                        // Allow minimizing/closing if Mochi's companion window happens to be foreground
                         // and the user explicitly said "minimize this app" with empty title.
                         is_minimize_or_close
                             .then(|| last_snap.map(|s| s.window.clone()))
@@ -972,7 +981,8 @@ impl ToolExecutor {
                     ) {
                         (Some(ix), Some(iy)) => {
                             let shot = *self.last_shot.lock();
-                            shot.map(|tr| tr.to_screen_point(ix, iy))
+                            let tr = shot.context("Click by image coordinates needs a current screenshot")?;
+                            Some(tr.click_point(ix, iy)?)
                         }
                         _ => None,
                     },
@@ -1516,19 +1526,9 @@ impl ToolExecutor {
             }
 
             "scroll" => {
-                let dir = args
-                    .get("direction")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("down");
-                let raw_amount = args.get("amount").and_then(|v| v.as_i64()).unwrap_or(3) as i32;
-                let amount = normalize_scroll_ticks(raw_amount);
+                let (dir, amount, explicit_xy) = scroll_args(args)?;
                 let id = args.get("id").and_then(|v| v.as_str());
                 let name = args.get("name").and_then(|v| v.as_str());
-                let explicit_xy = args
-                    .get("x")
-                    .and_then(|v| v.as_i64())
-                    .zip(args.get("y").and_then(|v| v.as_i64()))
-                    .map(|(x, y)| (x as i32, y as i32));
                 let require_panel = args
                     .get("require_panel")
                     .and_then(|v| v.as_bool())
@@ -2117,7 +2117,7 @@ impl ToolExecutor {
                     img_height: shot.img_height as i32,
                 });
                 output = format!(
-                    "Snippet captured ({}, {}x{}, {} bytes). Screen origin=({},{}), region={}x{}. EASIEST & EXACT (no math needed): pass image pixels directly as click {{\"ix\":X,\"iy\":Y}} or annotate_screen {{\"img_rect\":[x1,y1,x2,y2],\"label\":\"...\"}} — Opentalk converts automatically! (Or manual screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{}.) {}",
+                    "Snippet captured ({}, {}x{}, {} bytes). Screen origin=({},{}), region={}x{}. EASIEST & EXACT (no math needed): pass image pixels directly as click {{\"ix\":X,\"iy\":Y}} or annotate_screen {{\"img_rect\":[x1,y1,x2,y2],\"label\":\"...\"}} — Mochi converts automatically! (Or manual screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{}.) {}",
                     shot.resolution,
                     shot.img_width,
                     shot.img_height,
@@ -2644,7 +2644,7 @@ impl ToolExecutor {
                     img_height: shot.img_height as i32,
                 });
                 output = format!(
-                    "Screenshot captured ({}, {}x{}, {} bytes). Screen origin=({},{}), original size={}x{}. EASIEST & EXACT (no math needed): pass image pixels directly as click {{\"ix\":X,\"iy\":Y}} or annotate_screen {{\"img_rect\":[x1,y1,x2,y2],\"label\":\"...\"}} — Opentalk converts automatically! (Or manual screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{}.){}{}",
+                    "Screenshot captured ({}, {}x{}, {} bytes). Screen origin=({},{}), original size={}x{}. EASIEST & EXACT (no math needed): pass image pixels directly as click {{\"ix\":X,\"iy\":Y}} or annotate_screen {{\"img_rect\":[x1,y1,x2,y2],\"label\":\"...\"}} — Mochi converts automatically! (Or manual screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{}.){}{}",
                     shot.resolution,
                     shot.img_width,
                     shot.img_height,
@@ -3273,6 +3273,28 @@ fn short_label(s: &str, max_chars: usize) -> String {
     }
 }
 
+fn scroll_args(args: &Value) -> Result<(&'static str, i32, Option<(i32,i32)>)> {
+    let dir = match args.get("direction") {
+        None => "down",
+        Some(v) => match v.as_str().unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+            "left" => "left", "right" => "right", "up" => "up", "down" => "down",
+            _ => return Err(anyhow!("Expected scroll direction up, down, left or right")),
+        }
+    };
+    let amount = match args.get("amount") {
+        None => 3,
+        Some(v) => i32::try_from(v.as_i64().context("Expected integer scroll amount")?)?,
+    };
+    let point = match (args.get("x"),args.get("y")) {
+        (None,None) => None,
+        (Some(x),Some(y)) => Some((i32::try_from(x.as_i64().context("Expected integer x")?)?,
+                                   i32::try_from(y.as_i64().context("Expected integer y")?)?)),
+        _ => return Err(anyhow!("A targeted scroll needs both x and y")),
+    };
+    Ok((dir,normalize_scroll_ticks(amount),point))
+}
+
+
 /// Normalizes LLM `scroll.amount` into natural mouse-wheel notches (`1..=8`):
 /// - Models frequently pass pixel distances (`300`, `500`, `650`) instead of notches; convert
 ///   values `>= 30` at ~150 px/notch so a 600px request scrolls ~4 notches (~half page) rather
@@ -3282,7 +3304,7 @@ pub(crate) fn normalize_scroll_ticks(raw: i32) -> i32 {
     if raw <= 0 {
         3
     } else if raw >= 30 {
-        ((raw + 75) / 150).clamp(1, 8)
+        (raw.saturating_add(75) / 150).clamp(1, 8)
     } else {
         raw.clamp(1, 8)
     }
@@ -3396,7 +3418,7 @@ fn is_self_target_query(q: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "opentalk" | "opentalkexe")
+    matches!(compact.as_str(), "mochi" | "mochiexe" | "opentalk" | "opentalkexe")
 }
 
 /// Returns a site-matching query when `open_url` targets a root app/site homepage that should
@@ -5045,7 +5067,7 @@ mod tests {
 
     #[test]
     fn guards_against_targeting_own_opentalk_window_or_app() {
-        assert!(is_self_target_query("Opentalk"));
+        assert!(is_self_target_query("Mochi"));
         assert!(is_self_target_query("opentalk.exe"));
         assert!(is_self_target_query("opentalk"));
         assert!(!is_self_target_query("Dia"));
@@ -5614,4 +5636,35 @@ fn append_type_text_preserves_focused_caret_and_moves_to_end_when_refocusing() {
     assert!(!should_move_caret_to_end(true, false, Some("Existing draft")));
     assert!(!should_move_caret_to_end(false, false, Some("   ")));
     assert!(!should_move_caret_to_end(false, false, None));
+}
+
+#[test]
+fn extreme_scroll_is_bounded() {
+    assert_eq!(normalize_scroll_ticks(i32::MAX), 8);
+}
+
+#[test]
+fn extreme_image_offsets_do_not_wrap() {
+    let t = ShotTransform { orig_left: 100, orig_top: -100, orig_width: 1920, orig_height: 1080, img_width: 480, img_height: 270 };
+    assert_eq!(t.to_screen_point(1e30, -1e30), (2020, -100));
+}
+
+#[test]
+fn scroll_rejects_incomplete_targets_and_bad_direction() {
+    use serde_json::json;
+    for bad in [json!({"direction":"back"}),json!({"x":100}),json!({"y":2}),
+                json!({"amount":4294967297_i64}),json!({"x":4294967297_i64,"y":1})] {
+        assert!(scroll_args(&bad).is_err());
+    }
+    assert_eq!(scroll_args(&json!({"direction":" UP ", "x":-90,"y":8,"amount":300})).unwrap(), ("up",2,Some((-90,8))));
+    assert_eq!(scroll_args(&json!({})).unwrap(),("down",3,None));
+}
+
+#[test]
+fn click_bounds_respect_scaled_secondary_displays() {
+    let t = ShotTransform { orig_left:-100, orig_top:20, orig_width:100,orig_height:80,img_width:200,img_height:160 };
+    assert_eq!(t.click_point(199.,159.).unwrap(),(-1,99));
+    assert!(t.click_point(200.,80.).is_err());
+    assert!(t.click_point(-1.,0.).is_err());
+    assert!(t.click_point(f64::NAN,0.).is_err());
 }
