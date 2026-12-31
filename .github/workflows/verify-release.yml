@@ -1,0 +1,59 @@
+name: Verify and publish Mochi v5.1.2
+on:
+  push:
+    branches: ['release/verify-v5.1.2']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check tag and build provenance
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const repo = context.repo
+            const sha = '49ca645adae02ae2d58b5e8083523213d739bd9b'
+            const { data: commit } = await github.rest.repos.getCommit({...repo, ref: 'v5.1.2'})
+            const { data: artifact } = await github.rest.actions.getArtifact({...repo, artifact_id: 18343203868})
+            if (commit.sha !== sha || artifact.workflow_run.head_sha !== sha ||
+                artifact.workflow_run.id !== 52995374905 || artifact.name !== 'windows-setup' ||
+                artifact.digest !== 'sha256:7554bc258c9101b91227a3f6521d0dcffd8a45e7786a7df48f138672974b1f96')
+              core.setFailed('Unexpected tag, artifact or run')
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          run-id: 52995374905
+          github-token: ${{ github.token }}
+      - name: Check the Windows executable checksum
+        run: |
+          test -s Mochi-Setup.exe
+          grep -Ex '[0-9a-f]{64}  Mochi-Setup.exe' SHA256SUMS-Windows.txt
+          sha256sum --strict --check SHA256SUMS-Windows.txt
+      - name: Publish verified Windows files
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs'), crypto = require('crypto')
+            const tag = 'v5.1.2', repo = context.repo, api = github.rest.repos
+            const assets = ['Mochi-Setup.exe','SHA256SUMS-Windows.txt']
+            const body = [
+              'This update separates standalone chat from desktop actions, reduces repeated screen context, and improves follow-through on multi-step requests.',
+              'Voice interruptions now use stricter proximity and intent checks. Very quiet commands may require a closer microphone.',
+              'Windows installer and SHA-256 checksum below. The macOS build is pending Developer ID signing. Windows setup passed its version check. Full Windows test results are still under review.',
+              '[Changes and measurements](https://github.com/Krinz-hub/Mochi/blob/main/docs/before-after-improvements.md)'
+            ].join('\n\n')
+            const releases = (await api.listReleases({...repo,per_page:50})).data
+            let release = releases.find(r => r.tag_name === tag)
+            if (release && release.draft && (!release.author.login.startsWith('github-actions') ||
+                release.assets.some(a => !assets.includes(a.name)))) throw Error('Unexpected existing draft')
+            if (!release) release = (await api.createRelease({...repo,tag_name:tag,name:'Mochi '+tag,body,draft:true})).data
+            for (const name of assets) {
+              const data = fs.readFileSync(name)
+              const hash = 'sha256:'+crypto.createHash('sha256').update(data).digest('hex')
+              let asset = release.assets.find(a => a.name === name)
+              if (!asset) asset = (await api.uploadReleaseAsset({...repo,release_id:release.id,name,data})).data
+              if (asset.digest !== hash || asset.size !== data.length) throw Error('Uploaded checksum mismatch for '+name)
+            }
+            if (release.draft) await api.updateRelease({...repo,release_id:release.id,draft:false,name:'Mochi '+tag,body})
