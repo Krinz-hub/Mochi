@@ -28,9 +28,12 @@ jobs:
           github-token: ${{ github.token }}
       - name: Check the Windows executable checksum
         run: |
-          test -s Mochi-Setup.exe
-          grep -Ex '[0-9a-f]{64}  Mochi-Setup.exe' SHA256SUMS-Windows.txt
-          sha256sum --strict --check SHA256SUMS-Windows.txt
+          test -s Mochi-Setup.exe || { echo "::error::Missing installer in build artifact"; exit 1; }
+          test -s SHA256SUMS-Windows.txt || { echo "::error::Missing checksum file"; exit 1; }
+          # PowerShell writes CRLF. Compare the complete expected line in memory.
+          expected=$(tr -d '\r' < SHA256SUMS-Windows.txt)
+          actual=$(sha256sum Mochi-Setup.exe)
+          test "$expected" = "$actual" || { echo "::error::Windows checksum mismatch"; exit 1; }
       - name: Publish verified Windows files
         uses: actions/github-script@v7
         with:
