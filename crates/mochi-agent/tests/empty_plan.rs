@@ -64,6 +64,33 @@ fn assert_isolated_data_dir() -> PathBuf {
     dir
 }
 
+async fn read_body(stream: &mut BufReader<tokio::net::TcpStream>) -> Value {
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        assert!(stream.read_line(&mut line).await.unwrap() > 0);
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(v) = line.to_lowercase().strip_prefix("content-length: ") {
+            length = v.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    body
+}
+
+async fn respond(stream: &mut BufReader<tokio::net::TcpStream>, json: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
+        json.len(),
+        json
+    );
+    stream.get_mut().write_all(response.as_bytes()).await.unwrap();
+}
+
 /// Starting several UI Automation engines at once fails, so the tests share one.
 fn shared_uia() -> UiaEngine {
     static UIA: std::sync::OnceLock<UiaEngine> = std::sync::OnceLock::new();
@@ -98,20 +125,7 @@ async fn empty_plan_waits_for_the_rest_of_the_sentence_inner() {
         // Two empty plans in a row used to end the run as "unreadable".
         for n in 0..3 {
             let mut stream = BufReader::new(listener.accept().await.unwrap().0);
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                assert!(stream.read_line(&mut line).await.unwrap() > 0);
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some(v) = line.to_lowercase().strip_prefix("content-length: ") {
-                    length = v.trim().parse().unwrap();
-                }
-            }
-            let mut body = vec![0; length];
-            stream.read_exact(&mut body).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap();
+            let body = read_body(&mut stream).await;
             let prompt = body["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
             let content = if n < 2 {
                 json!({"thought":"Waiting for the rest.","steps":[]}).to_string()
@@ -120,12 +134,7 @@ async fn empty_plan_waits_for_the_rest_of_the_sentence_inner() {
                 json!({"done":"Second item checked"}).to_string()
             };
             let json = json!({"choices":[{"message":{"content":content}}]}).to_string();
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
-                json.len(),
-                json
-            );
-            stream.get_mut().write_all(response.as_bytes()).await.unwrap();
+            respond(&mut stream, &json).await;
             if n == 0 {
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 hub.send(SteerEvent::voice_final("Check the second item", 4).in_session(1).in_utterance(1));
@@ -191,32 +200,14 @@ async fn a_gemini_key_gets_one_request_for_the_whole_sentence_inner() {
             let mut stream = BufReader::new(listener.accept().await.unwrap().0);
             requests += 1;
             assert_eq!(requests, 1, "one sentence must use one request");
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                assert!(stream.read_line(&mut line).await.unwrap() > 0);
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some(v) = line.to_lowercase().strip_prefix("content-length: ") {
-                    length = v.trim().parse().unwrap();
-                }
-            }
-            let mut body = vec![0; length];
-            stream.read_exact(&mut body).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap();
+            let body = read_body(&mut stream).await;
             let prompt = body["contents"].to_string();
             assert!(prompt.contains("Check the second item and tell me"), "{prompt}");
             assert!(!prompt.contains("LIVE PARTIAL SPEECH"), "{prompt}");
             assert!(prompt.matches("[LIVE USER STEER]").count() <= 1, "{prompt}");
             let text = json!({"done":"Second item checked"}).to_string();
             let json = json!({"candidates":[{"content":{"parts":[{"text":text}]}}]}).to_string();
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
-                json.len(),
-                json
-            );
-            stream.get_mut().write_all(response.as_bytes()).await.unwrap();
+            respond(&mut stream, &json).await;
         }
     };
     // An invalid window keeps the test from reading the real desktop.
@@ -232,5 +223,98 @@ async fn a_gemini_key_gets_one_request_for_the_whole_sentence_inner() {
     }).await.unwrap().unwrap();
     assert!(result.success, "{}", result.summary);
     assert_eq!(result.summary, "Second item checked");
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
+}
+
+#[test]
+fn chat_skips_screen_and_refuses_tool_response() {
+    run_isolated("chat_skips_screen_and_refuses_tool_response_inner");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "Invoked in an isolated MOCHI_DATA_DIR subprocess by wrapper test"]
+async fn chat_skips_screen_and_refuses_tool_response_inner() {
+    validate_routing("What is a DFA?", None, "A deterministic finite automaton.").await;
+}
+
+#[test]
+fn multi_step_recovery_keeps_the_goal_and_honors_a_blocker() {
+    run_isolated("multi_step_recovery_keeps_the_goal_and_honors_a_blocker_inner");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "Invoked in an isolated MOCHI_DATA_DIR subprocess by wrapper test"]
+async fn multi_step_recovery_keeps_the_goal_and_honors_a_blocker_inner() {
+    validate_routing(
+        "Open notes then save the file",
+        Some(-1),
+        "I need your permission to save the file. Should I continue?",
+    ).await;
+}
+
+async fn validate_routing(goal: &str, window: Option<isize>, answer: &str) {
+    let data_dir = assert_isolated_data_dir();
+    let hub = SteeringHub::new();
+    let mut rx = hub.subscribe();
+    let harness = AgentHarness::new(
+        ProviderEngine::new(),
+        ToolExecutor::new(shared_uia(), None, AppCatalog::new_indexed()),
+        TraceStore::new(),
+        hub.clone(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.provider = ProviderKind::GeminiByok;
+    cfg.model = "gemini-3.5-flash-lite".into();
+    cfg.byok.gemini_base_url = format!("http://{}", listener.local_addr().unwrap());
+    cfg.byok.gemini_api_key = "test".into();
+    cfg.byok.gemini_free_key = true;
+    cfg.animate_cursor = false;
+
+    let server = async {
+        let mut requests = 0;
+        loop {
+            let mut stream = BufReader::new(listener.accept().await.unwrap().0);
+            requests += 1;
+            assert!(requests <= 2, "excess retries");
+            let body = read_body(&mut stream).await;
+            let prompt = body["contents"].to_string();
+            assert!(prompt.contains(goal));
+            let chat = window.is_none();
+            if chat {
+                assert!(!prompt.contains("CURRENT SCREEN UIA DOM"));
+                assert!(body.to_string().contains("No tools or desktop actions"));
+            }
+            let text = match (chat, requests) {
+                (true, 1) => json!({"steps":[{"tool":"wait","args":{"ms":50}},{"tool":"done","args":{"summary":"bad"}}]}),
+                (false, 1) => json!({"done":"First step complete. Shall I continue?"}),
+                _ => {
+                    assert!(prompt.contains(if chat {
+                        "Answer the question directly in the done field"
+                    } else {
+                        "Resume the first unfinished part"
+                    }));
+                    json!({"done":answer})
+                }
+            }.to_string();
+            let json = json!({"candidates":[{"content":{"parts":[{"text":text}]}}]}).to_string();
+            respond(&mut stream, &json).await;
+        }
+    };
+
+    let run = harness.run_with_events(
+        SteerEvent::text_final(goal, 4),
+        cfg, window, None, &mut rx,
+    );
+    let result = timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            result = run => result,
+            _ = server => unreachable!(),
+        }
+    }).await.unwrap().unwrap();
+    if window.is_none() {
+        assert!(result.success, "{}", result.summary);
+    }
+    assert_eq!(result.summary, answer);
     assert!(data_dir.join("logs").join("latest-trace.md").is_file());
 }

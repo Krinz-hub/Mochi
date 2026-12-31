@@ -262,3 +262,5 @@ Live hardware check (`./target/debug/mochi test-mic --ms 600` on MacBook Air Mic
 ### Verification
 
 On macOS, 529 unit tests passed, 0 failed and 7 were ignored. All replay gates passed with 20 trials. A Windows GNU cross-check of the app and its tests passed. These are separate from native installer tests. The earlier Chrome measurements describe browser clicks and DOM payloads only. No live end-to-end chat speedup, task completion rate or multi-speaker rejection rate was measured for this section.
+
+Two additional regression tests on main use a local simulated Gemini endpoint. The first returns a tool plan for a chat question and checks that Mochi requests a text answer without transmitting the desktop tree. The second hands back a task after the first step and checks that Mochi resumes with the same goal, then stops for a permission requirement. The full macOS workspace run including these tests passed 540 tests with 0 failures and 23 ignored entries, including helper tests invoked in isolated child processes.
