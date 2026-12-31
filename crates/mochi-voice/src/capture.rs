@@ -798,7 +798,6 @@ fn run_continuous_listening(
     let mut last_voiced_ms: Option<u64> = None;
     let mut session_samples_16k: u64 = 0;
     let mut speech_epoch = hub.cancel_epoch();
-    #[cfg(target_os = "linux")]
     let mut active_at_onset = false;
     #[cfg(target_os = "linux")]
     let mut partials = PartialCapture { hub, event: None, prepared: false };
@@ -917,9 +916,9 @@ fn run_continuous_listening(
                     last_voiced_ms = Some(now_ms);
                     utterance_pcm.clear();
                     speech_epoch = hub.cancel_epoch();
+                    active_at_onset = hub.task_active();
                     #[cfg(target_os = "linux")]
                     {
-                        active_at_onset = hub.task_active();
                         partials.prepared = false;
                     }
                     steerer.reset();
@@ -977,16 +976,28 @@ fn run_continuous_listening(
                     #[cfg(target_os = "linux")]
                     let previous = std::mem::take(&mut last_partial);
                     last_partial = trimmed.to_string();
+                    // A partial phrase can still become a quote or an aside.
+                    // Wait for final speech before interrupting an unrelated task.
+                    let interrupting = (active_at_onset || hub.task_active()) && !steerer.has_started();
+                    // Bound partial work to the latest half second. The final check uses all audio.
+                    let recent = &utterance_pcm[utterance_pcm.len().saturating_sub(8_000)..];
+                    let near = !crate::silero::is_background_audio(recent, vad.noise_floor());
+                    let defer = !near || speaker_verifier.requires_verification()
+                        || (interrupting && !crate::audience::addressed(&last_partial));
                     #[cfg(not(target_os = "linux"))]
-                    { ui.write().partial_transcript = last_partial.clone(); }
+                    if near && (!interrupting || crate::audience::directed_interrupt(&last_partial)) {
+                        ui.write().partial_transcript = last_partial.clone();
+                    } else {
+                        ui.write().partial_transcript.clear();
+                    }
 
                     let confirming = confirm_intercept.load(Ordering::Relaxed);
                     let stop = !confirming && is_immediate_stop(&last_partial);
-                    let blocked = confirming || stop || speech_guard.is_likely_self_echo(&last_partial, false)
+                    let blocked = confirming || stop || defer || speech_guard.is_likely_self_echo(&last_partial, false)
                         || speech_epoch != hub.cancel_epoch();
                     #[cfg(target_os = "linux")]
                     let steering = partials.on_partial(ui, steerer, &previous, trimmed, PartialFrame {
-                        blocked: blocked || speaker_verifier.requires_verification(),
+                        blocked,
                         user_activated: *user_activated,
                         active_at_onset,
                         speech_epoch,
@@ -1009,7 +1020,8 @@ fn run_continuous_listening(
                     // While the confirmation card is waiting for a spoken Yes/No, route speech
                     // exclusively to the confirm prompt without launching a separate agent task.
                     if confirming {
-                        *confirm_transcript.write() = last_partial.clone();
+                        // A partial "yes" may turn into "yes, but don't send it".
+                        // Confirm only from the verified final utterance.
                     } else if stop {
                         if !cfg!(target_os = "linux") || speech_epoch == hub.cancel_epoch() {
                             #[cfg(target_os = "linux")]
@@ -1162,6 +1174,7 @@ fn run_continuous_listening(
                 // or the shortcut changes mode while the final decode is in progress.
                 let mut chosen_raw = chosen_raw;
                 let monitored = playback || speech_guard.suppress_commands();
+                let mut explicitly_woken = false;
                 if standby || monitored {
                     let may_wake = standby && wake_enabled && !monitored
                         && !confirm_intercept.load(Ordering::SeqCst)
@@ -1171,7 +1184,8 @@ fn run_continuous_listening(
                         MonitorAction::Silence
                     } else {
                         monitor_action(&chosen_raw, may_wake, || {
-                            speaker_verifier.verify(&utterance_pcm, false).should_accept_for_capture()
+                            !crate::silero::is_background_audio(&utterance_pcm, vad.noise_floor())
+                                && speaker_verifier.verify(&utterance_pcm, false).should_accept_for_capture()
                         })
                     };
                     chosen_raw.clear();
@@ -1190,6 +1204,7 @@ fn run_continuous_listening(
                             #[cfg(target_os = "linux")]
                             { *user_activated = true; }
                             hub.send(SteerEvent::prepare_session(""));
+                            explicitly_woken = true;
                             chosen_raw = command;
                         }
                     }
@@ -1197,24 +1212,27 @@ fn run_continuous_listening(
 
                 // A task can end while the final decode is still running.
                 // An aside heard during that task must not become a new goal.
-                #[cfg(target_os = "linux")]
-                let in_audience = |text| crate::audience::accept_final(text, active_at_onset || hub.task_active());
-                #[cfg(not(target_os = "linux"))]
-                let in_audience = |text: &str| {
-                    if always_listening {
-                        crate::audience::is_command_or_question(text, steerer.has_started())
-                    } else {
-                        !crate::audience::side_conversation(text)
-                            && !crate::audience::is_hindi_side_talk(text)
-                    }
+                let interrupted = active_at_onset || hub.task_active();
+                let cancel = is_cancel_command(&chosen_raw);
+                let intended = if cancel || explicitly_woken {
+                    true
+                } else if interrupted && !steerer.has_started() {
+                    crate::audience::directed_interrupt(&chosen_raw)
+                } else if always_listening {
+                    crate::audience::is_command_or_question(&chosen_raw, steerer.has_started())
+                } else {
+                    !crate::audience::side_conversation(&chosen_raw)
+                        && !crate::audience::is_hindi_side_talk(&chosen_raw)
                 };
                 // Always enforce the near-field SNR/rumble check on non-cancel speech so multi-word
                 // background TV or room chatter cannot bypass surrounding noise isolation.
-                let bg_audio = !is_cancel_command(&chosen_raw)
+                let bg_audio = !cancel
                     && crate::silero::is_background_audio(&utterance_pcm, vad.noise_floor());
 
                 if confirm_intercept.load(Ordering::Relaxed) {
-                    if !chosen_raw.is_empty() {
+                    if !chosen_raw.is_empty() && !bg_audio && speech_epoch == hub.cancel_epoch()
+                        && !speech_guard.is_likely_self_echo(&chosen_raw, cancel)
+                        && speaker_verifier.verify(&utterance_pcm, cancel).should_accept_for_capture() {
                         *confirm_transcript.write() = chosen_raw.clone();
                         let mut st = ui.write();
                         st.last_heard = chosen_raw;
@@ -1225,17 +1243,16 @@ fn run_continuous_listening(
                 } else if cfg!(target_os = "linux") && is_cancel_command(&chosen_raw) {
                     if speech_epoch == hub.cancel_epoch() { hub.request_cancel(); }
                 } else if !chosen_raw.is_empty() && bg_audio {
-                    tracing::info!(
-                        "Ignored background audio: {:?} (samples={}, floor={:.4})",
-                        chosen_raw,
+                    tracing::debug!(
+                        "Ignored background audio (samples={}, floor={:.4})",
                         utterance_pcm.len(),
                         vad.noise_floor()
                     );
                     ui.write().partial_transcript.clear();
-                } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) && !in_audience(&chosen_raw) {
-                    tracing::info!("Ignored non-command chatter: {:?}", chosen_raw);
+                } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) && !intended {
+                    tracing::debug!("Ignored non-command speech");
                     ui.write().partial_transcript.clear();
-                } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) && in_audience(&chosen_raw) {
+                } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) && intended {
                     let is_stop = !cfg!(target_os = "linux") && is_cancel_command(&chosen_raw);
                     let spk = speaker_verifier.verify(&utterance_pcm, is_stop);
                     let echo = speech_guard.is_likely_self_echo(&chosen_raw, is_stop);
@@ -1543,10 +1560,6 @@ fn interrupted_navigation_seals_the_clause_once_unless_stopped() {
     assert!(rx.try_recv().is_err());
 }
 
-#[cfg(not(target_os = "linux"))]
-use self::is_cancel_command as is_immediate_stop;
-
-#[cfg(target_os = "linux")]
 fn is_immediate_stop(text: &str) -> bool {
     // A provisional "wait" or "never mind" can introduce a correction.
     // Cancelling the utterance here would discard everything after it.
@@ -1635,7 +1648,6 @@ fn is_cancel_command(text: &str) -> bool {
         .unwrap_or(clean);
     let mut command = clean.as_str();
     let prefixes = ["okay ", "ok ", "hey ", "no ", "wait ", "please ", "just "].into_iter();
-    #[cfg(target_os = "linux")]
     let prefixes = prefixes.chain(["mochi ", "opentalk ", "dive ", "hej ", "nej "]);
     while let Some(rest) = prefixes.clone().find_map(|p| command.strip_prefix(p)) {
         command = rest.trim_start();
@@ -1658,7 +1670,9 @@ fn natural_stop_phrases_cancel_but_other_uses_of_stop_do_not() {
     for text in ["Stop.", "Okay, stop.", "No, wait, stop it!", "Stop please", "stop drawing"] {
         assert!(is_cancel_command(text), "{text}");
     }
-    for text in ["Hey Mochi, stop!", "Wait!", "Never mind.", "Don't do that", "Stop everything"] {
+    assert!(is_cancel_command("Hey Mochi, stop!"));
+    assert!(is_cancel_command("Hey Opentalk, stop!"));
+    for text in ["Wait!", "Never mind.", "Don't do that", "Stop everything"] {
         assert_eq!(is_cancel_command(text), cfg!(target_os = "linux"), "{text}");
     }
     for text in ["Stop the music", "Don't stop", "Open the bus stop page", "Okay"] {

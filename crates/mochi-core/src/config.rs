@@ -697,10 +697,12 @@ fn default_voice_paths() -> [String; 3] {
 
     // Default cleanly to the per-user voice-0.6 pack directory (never hardcoded maintainer paths!).
     // Probe Handy's installed DLL only if it actually exists on this machine.
-    let handy_dll = base.join("Handy").join("transcribe.dll");
+    let handy_dll = crate::paths::local_data_root()
+        .map(|root| root.join("Handy").join("transcribe.dll"))
+        .filter(|path| path.is_file());
     let transcribe_dll_path = if pack_runtime || dll.is_file() {
         dll.to_string_lossy().into_owned()
-    } else if handy_dll.is_file() {
+    } else if let Some(handy_dll) = handy_dll {
         handy_dll.to_string_lossy().into_owned()
     } else {
         dll.to_string_lossy().into_owned()

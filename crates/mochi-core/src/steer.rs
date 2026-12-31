@@ -490,7 +490,6 @@ pub struct SteeringHub {
     intent_generation: Arc<AtomicU64>,
     cancel_notify: Arc<Notify>,
     paused_flag: Arc<AtomicBool>,
-    #[cfg(target_os = "linux")]
     task_active: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     short_pause: Option<fn(&str) -> bool>,
@@ -517,7 +516,6 @@ impl SteeringHub {
             intent_generation: Arc::new(AtomicU64::new(0)),
             cancel_notify: Arc::new(Notify::new()),
             paused_flag: Arc::new(AtomicBool::new(false)),
-            #[cfg(target_os = "linux")]
             task_active: Arc::new(AtomicBool::new(false)),
             #[cfg(target_os = "linux")]
             short_pause: None,
@@ -558,12 +556,10 @@ impl SteeringHub {
         commands.iter().all(|command| self.app_tx.send(*command).is_ok())
     }
 
-    #[cfg(target_os = "linux")]
     pub fn set_task_active(&self, active: bool) {
         self.task_active.store(active, Ordering::Release);
     }
 
-    #[cfg(target_os = "linux")]
     pub fn task_active(&self) -> bool {
         self.task_active.load(Ordering::Acquire) && !self.is_cancelled()
     }

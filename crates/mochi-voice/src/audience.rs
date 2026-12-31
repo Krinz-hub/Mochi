@@ -93,6 +93,36 @@ pub(crate) fn accept_final(raw: &str, active: bool) -> bool {
     !side_conversation(raw) && instruction(&words(raw))
 }
 
+/// An unaddressed question can be a conversation in the room. During a task,
+/// accept only an explicit address, command, or concrete correction.
+pub(crate) fn directed_interrupt(raw: &str) -> bool {
+    if addressed(raw) { return true; }
+    if side_conversation(raw) || is_hindi_side_talk(raw) { return false; }
+    let line = words(raw);
+    if matches!(line.as_str(), "yes" | "no" | "okay" | "thanks" | "haan" | "nahi") {
+        return false;
+    }
+    if accept_final(raw, true) { return true; }
+    // Avoid treating a question marker or a noun such as "video" as intent.
+    let last = line.split_whitespace().rev()
+        .find(|word| !matches!(*word, "please" | "na" | "do" | "de" | "dena" | "दो"));
+    matches!(last, Some("kholo" | "karo" | "chalao" | "bhejo" | "likho" | "dikhao"
+        | "roko" | "ruko" | "badlo" | "samjhao" | "खोलो" | "करो" | "चलाओ"
+        | "दिखाओ" | "लिखो" | "रुको" | "बदलो" | "भेजो"))
+}
+
+#[test]
+fn distinguish_live_commands_from_conversation_during_work() {
+    for text in ["What did he say?", "Hey Sam, open the window", "haan", "this video is great",
+                 "What is the time?", "he told me to close it", "We should open Chrome"] {
+        assert!(!directed_interrupt(text), "{text}");
+    }
+    for text in ["Hey Mochi, what time is it?", "Open Chrome", "actually make it blue",
+                 "Can you please move it left?", "YouTube kholo", "इसे बंद करो", "keep going"] {
+        assert!(directed_interrupt(text), "{text}");
+    }
+}
+
 /// Distinguishes a real voice command or question (English, Hindi, Hinglish)
 /// from ambient room chatter, TV/video dialogue, or bare filler words.
 pub(crate) fn is_command_or_question(raw: &str, active: bool) -> bool {

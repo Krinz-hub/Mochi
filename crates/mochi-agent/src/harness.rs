@@ -359,8 +359,8 @@ impl AgentHarness {
                     input.queued_epoch.is_none_or(|epoch| epoch == self.hub.cancel_epoch()),
                     "Cancelled by user."
                 );
-                self.hub.set_task_active(true);
             }
+            self.hub.set_task_active(true);
             status.running = true;
             status.activity = Activity::Reading;
             status.output_text.clear();
@@ -374,7 +374,6 @@ impl AgentHarness {
         // D4.0 attempt span is closed explicitly as `Incomplete` on ANY early return, error,
         // cancel, or unwind — the Notch Stop button and trace span can NEVER get stuck!
         struct RunActiveGuard {
-            #[cfg(target_os = "linux")]
             hub: SteeringHub,
             live_status: Arc<RwLock<LiveStatus>>,
             dom_watch_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -389,7 +388,6 @@ impl AgentHarness {
                     c.set_busy(false);
                     c.hide();
                 }
-                #[cfg(target_os = "linux")]
                 self.hub.set_task_active(false);
                 let mut st = self.live_status.write();
                 st.running = false;
@@ -415,7 +413,6 @@ impl AgentHarness {
             c.set_busy(true);
         }
         let _run_guard = RunActiveGuard {
-            #[cfg(target_os = "linux")]
             hub: self.hub.clone(),
             live_status: Arc::clone(&self.live_status),
             dom_watch_flag: self.dom_watch_flag.clone(),
@@ -486,7 +483,10 @@ impl AgentHarness {
 
         // Capture initial foreground (or pinned sandbox) UIA DOM (reusing fresh SessionPreparer cache!)
         // Race against `hub.cancelled()` so pressing Stop during a heavy browser UIA scan aborts in <1ms!
+        let chat_turn = |event: &SteerEvent| event.is_final && event.pointer.is_none()
+            && pinned_hwnd.is_none() && crate::flow::plain_chat(&event.text);
         let mut last_snap: Option<UiSnapshot> = match pinned_hwnd {
+            None if chat_turn(&input) && continuation.is_none() => None,
             None if crate::local::early_launch(&input, Some(&self.executor.apps)).is_some() => {
                 self.preparer.fresh_snapshot(Duration::from_millis(350))
             }
@@ -566,6 +566,7 @@ impl AgentHarness {
         let mut annotation_succeeded = false;
         let mut unexecuted_done_rejects = 0usize;
         let mut premature_done_rejects = 0usize;
+        let mut chat_reprompted = false;
         let mut missing_visual_checks = 0usize;
         let mut saw_visual_on_last_turn: bool;
         let mut local_actions_count = 0usize;
@@ -1056,6 +1057,7 @@ impl AgentHarness {
                     non_nav_actions_executed = 0;
                     annotation_succeeded = false;
                     premature_done_rejects = 0;
+                    chat_reprompted = false;
                     needs_visual_verify = false;
                     verify_passes = 0;
                     evidence_rejects = 0;
@@ -1079,6 +1081,7 @@ impl AgentHarness {
                     st.status_text = format!("{} · {} paused", input.text, pending.len());
                 }
                 last_snap = match pinned_hwnd {
+                    None if chat_turn(&input) => None,
                     Some(hwnd) => tokio::select! {
                         biased;
                         _ = self.hub.cancelled() => None,
@@ -1231,7 +1234,7 @@ impl AgentHarness {
 
             self.live_status.write().step = step;
 
-            let pending_launch = if round == 1 && pinned_hwnd.is_none() {
+            let pending_launch = if round == 1 && pinned_hwnd.is_none() && !chat_turn(&input) {
                 crate::local::early_launch(&input, Some(&self.executor.apps))
                     .map(|action| (input.clone(), action))
             } else { None };
@@ -1538,11 +1541,11 @@ impl AgentHarness {
                             .flatten()
                     });
                 // A question about the user's pointer is for the planner, not a local click.
-                let direct = direct.filter(|_| input.pointer.is_none());
+                let direct = direct.filter(|_| input.pointer.is_none() && !chat_turn(&input));
                 // Only classify an unresolved, complete request. Cache the hint over
                 // the one cold-readiness retry, never over a change of intent.
                 #[cfg(target_os = "linux")]
-                let (direct, jev_route) = if direct.is_none() && cfg.jev_navigation
+                let (direct, jev_route) = if direct.is_none() && !chat_turn(&input) && cfg.jev_navigation
                     && round == 1 && !first_dispatch_recorded && !cfg.controller_observation_mode
                     && matches!(ctrl_decision, ControllerDecision::ConsultPlanner { .. })
                     && pending.is_empty() && steer_notes.is_empty() && recovery_note.is_empty()
@@ -2131,7 +2134,10 @@ impl AgentHarness {
                 }
             }
 
-            if last_snap.is_none() && pinned_hwnd.is_none() {
+            let chat_only = chat_turn(&input) && pending_images.is_empty() && !needs_visual_verify
+                && active_lens_prompt.is_none() && task_record.draft.is_none()
+                && last_action_report.is_empty() && !continuous_mode;
+            if !chat_only && last_snap.is_none() && pinned_hwnd.is_none() {
                 last_snap = self.executor.uia.snapshot_foreground(90).await.ok();
             }
 
@@ -2435,7 +2441,7 @@ impl AgentHarness {
                 });
             #[cfg(not(target_os = "linux"))]
             let visual_board: Option<mochi_uia::Rect> = None;
-            if pending_images.is_empty() {
+            if !chat_only && pending_images.is_empty() {
                 if let Some(ref snap) = last_snap {
                     let is_self = mochi_uia::is_self_process(&snap.window.process_name);
                     if !is_self && snap.window.hwnd != 0 && needs_canvas_vision(snap, &input.text, round) {
@@ -2560,7 +2566,7 @@ impl AgentHarness {
                 turn_prompt.push_str(&tag);
                 turn_prompt.push('\n');
             }
-            if pending_images.is_empty() && cfg.local_reflex_enabled {
+            if !chat_only && pending_images.is_empty() && cfg.local_reflex_enabled {
                 let fg_hwnd = last_snap.as_ref().map_or(0, |s| s.window.hwnd);
                 if let Some(eyes) = self
                     .observer
@@ -2574,10 +2580,10 @@ impl AgentHarness {
                     ));
                 }
             }
-            if cfg!(windows) && cfg.pointer_independent_mode {
+            if !chat_only && cfg!(windows) && cfg.pointer_independent_mode {
                 turn_prompt.push_str("Keep the user's mouse free. Prefer named UIA controls, set_value, select, toggle and accessible scroll. Avoid drags, drawing, hover and raw pointer clicks. If a control requires the mouse, report the limitation instead of retrying.\n");
             }
-            if linux_independent {
+            if !chat_only && linux_independent {
                 turn_prompt.push_str("Use named controls when available. For visual targets use click with screen x,y alone. Linux can use an independent touch tap on supported native Hyprland windows without moving the mouse. Avoid dragging, drawing and hover gestures. If a tap is unavailable, do not repeat it or guess using Tab, Enter or Find.\n");
             }
             #[cfg(target_os = "linux")]
@@ -2664,6 +2670,10 @@ impl AgentHarness {
             if continuous_mode {
                 turn_prompt.push_str("[CONTINUOUS MODE — RUN FOREVER UNTIL USER SAYS STOP]: Do NOT call done! Keep the conversation/task going continuously. After sending a message or completing a turn, call wait({\"ms\":15000,\"until_change\":true}) so CV passively watches for the next reply/update (0 wasted turns, instant cancel when user says 'stop'), then respond again.\n");
             }
+            if !chat_only && goal_is_multi_step(&input.text)
+                && (round == 1 || needs_session || !recovery_note.is_empty() || round % 5 == 0) {
+                turn_prompt.push_str(&crate::flow::checkpoint(&task_record));
+            }
             let task_block = task_record.to_prompt_block();
             if !task_block.is_empty() {
                 turn_prompt.push_str(&task_block);
@@ -2704,14 +2714,8 @@ impl AgentHarness {
                     turn_prompt.push('\n');
                 }
             }
-            if let Some(hint) = user_evolution.reply_guidance(
-                &input.text, prior_history.last().map(|turn| turn.goal.as_str())
-            ) {
-                turn_prompt.push_str(&hint);
-                turn_prompt.push('\n');
-            }
             let mut full_dom_prompt: Option<String> = None;
-            if let Some(ref snap) = last_snap {
+            if let Some(snap) = last_snap.as_ref().filter(|_| !chat_only) {
                 if let Some(notes_ctx) =
                     app_notes.context_for_app(&snap.window.process_name, &snap.window.title)
                 {
@@ -2723,21 +2727,25 @@ impl AgentHarness {
                 turn_prompt.push_str(&full_dom);
                 full_dom_prompt = Some(full_dom);
             }
-            if cfg.realtime_mode || cfg.reasoning_effort == mochi_core::ReasoningEffort::None {
+            if chat_only {
+                turn_prompt.push_str("\n[Conversation] Answer directly as {\"done\":\"<answer>\"}. No desktop actions or screen claims.\n");
+            } else if cfg.realtime_mode || cfg.reasoning_effort == mochi_core::ReasoningEffort::None {
                 if round == 1 || needs_session {
                     turn_prompt.push_str("\n[REAL-TIME FAST PATH]: Keep reasoning near zero and emit {\"steps\":[...]} immediately. Do not add precautionary wait or snippet/screenshot calls after routine typing or keypresses; batch deterministic actions (e.g., 6-12 directional keys in grid games, or final type_text + done when speech is final).");
                 }
             } else if !input.text.trim().is_empty() && (round == 1 || needs_session) {
                 turn_prompt.push_str("\n[OBSERVE -> ACT -> VALIDATE]: Read the live screen elements above first. Batch deterministic same-window steps in ONE turn; stop and re-read after app switches, conditional branches, or before done. Distinguish observed evidence from inference — never substitute a title/fallback for a missing element, and report unverified/partial info plainly instead of guessing. Only emit {\"done\":\"...\"} after checking the requested outcome.");
             }
-            turn_prompt.push_str("\nReply with ONE JSON object for the next action (or {\"done\":\"<verified summary>\"} only after the action actually succeeded):");
+            if !chat_only {
+                turn_prompt.push_str("\nReply with ONE JSON object for the next action (or {\"done\":\"<verified summary>\"} only after the action actually succeeded):");
+            }
 
             // Dive 5 Phase D5.2b — Tier 0.5 Local Sub-1B CPU Reflex Bridge (`Dive-Reflex-0.6B`).
             // Strictly gated by `reflex_guard`: pre-bypasses complex/conversational/self-window
             // turns in 0 ms and deterministically verifies every returned action is grounded in
             // both user speech AND live interactive UIA controls; ANY ungrounded output escalates
             // cleanly to the configured Cloud LLM without touching the screen!
-            if cfg.local_reflex_enabled
+            if !chat_only && cfg.local_reflex_enabled
                 && pending_images.is_empty()
                 && !continuous_mode
                 && pinned_hwnd.is_none()
@@ -3163,6 +3171,18 @@ impl AgentHarness {
             );
             // Only a successful, persistent turn can supply a previous frame.
             let persistent = matches!(cfg.provider, mochi_core::ProviderKind::Antigravity | mochi_core::ProviderKind::Codex);
+            // Persistent sessions retain style guidance. Refresh for new steering,
+            // handoffs and periodically on longer tasks.
+            if !persistent || round == 1 || needs_session || is_escalated_turn
+                || !steer_notes.is_empty() || round % 5 == 0
+            {
+                if let Some(hint) = user_evolution.reply_guidance(
+                    &input.text, prior_history.last().map(|turn| turn.goal.as_str())
+                ) {
+                    turn_prompt.push_str(&hint);
+                    turn_prompt.push('\n');
+                }
+            }
             let is_verify_turn = self.live_status.read().activity == Activity::Verifying;
             let reset_visual_session = needs_session || is_escalated_turn || !persistent;
             if reset_visual_session {
@@ -3220,7 +3240,7 @@ impl AgentHarness {
                 turn_prompt.push_str("\nAn identical frame was omitted. Reuse the previous image in this context.\n");
             }
             saw_visual_on_last_turn = requested > 0;
-            let lazy_addendum = if !native_form && !paint_plan && !reviewing_paint {
+            let lazy_addendum = if !chat_only && !native_form && !paint_plan && !reviewing_paint {
                 let (p, t) = last_snap
                     .as_ref()
                     .map(|s| (s.window.process_name.as_str(), s.window.title.as_str()))
@@ -3235,7 +3255,9 @@ impl AgentHarness {
                 turn_prompt.push('\n');
             }
             let req = TurnRequest {
-                system_prompt: if native_form {
+                system_prompt: if chat_only && cfg.provider.is_byok() {
+                    crate::flow::CHAT_PROMPT.to_owned()
+                } else if native_form {
                     crate::prompt::controls_prompt().to_string()
                 } else if reviewing_paint {
                     crate::prompt::PAINT_REVIEW.to_string()
@@ -3262,7 +3284,7 @@ impl AgentHarness {
                 AttemptSpan::record_earliest(&mut s.planner_request_ms, planner_req_ms);
             });
             let turn_plan_rev = exec_gate.next_plan_revision();
-            let stream_enabled = cfg.streaming_execution
+            let stream_enabled = !chat_only && cfg.streaming_execution
                 && ProviderEngine::capabilities(&cfg.provider).supports_streaming_actions;
             // Do not dispatch speculative tools for ambiguous microphone speech.
             #[cfg(target_os = "linux")]
@@ -4079,9 +4101,21 @@ impl AgentHarness {
                 continue 'planning;
             }
 
+            // Never dispatch a tool plan for a turn we classified as conversation.
+            // Give an off-format provider one chance to answer without looping.
+            if chat_only && crate::flow::asks_for_tools(&decision) {
+                if chat_reprompted {
+                    final_summary = "I couldn't answer that question in chat. No desktop action was taken.".into();
+                    break 'planning;
+                }
+                chat_reprompted = true;
+                recovery_note = "Answer the question directly in the done field. No tools.".into();
+                continue 'planning;
+            }
+
             // Correct a mistaken capability claim once. Never issue input from the
             // claim itself or replay steps already sent by the streaming executor.
-            if !reminded_desktop && streamed_batch_reports.is_empty()
+            if !chat_only && !reminded_desktop && streamed_batch_reports.is_empty()
                 && matches!(&decision, AgentDecision::Done { summary, .. } if missing_desktop_tools(summary))
             {
                 reminded_desktop = true;
@@ -4374,10 +4408,7 @@ impl AgentHarness {
                         && should_reject_what_next_done(&input.text, &summary)
                     {
                         premature_done_rejects += 1;
-                        recovery_note = format!(
-                            "[CONTINUE FULL TASK]: Do NOT stop after the first part or ask what to do next. Complete every remaining part of \"{}\" right now without repeating finished actions, and only return done after the final step is complete (or if genuinely blocked).",
-                            input.text
-                        );
+                        recovery_note = "[CONTINUE] Resume the first unfinished part of the goal above. Preserve required approvals.".into();
                         self.traces.push_event(
                             &run_id,
                             TraceEvent::new(
@@ -5160,10 +5191,7 @@ impl AgentHarness {
                                 && should_reject_what_next_done(&input.text, &final_summary)
                             {
                                 premature_done_rejects += 1;
-                                recovery_note = format!(
-                                    "[CONTINUE FULL TASK]: Do NOT stop after the first part or ask what to do next. Complete every remaining part of \"{}\" right now without repeating finished actions, and only return done after the final step is complete (or if genuinely blocked).",
-                                    input.text
-                                );
+                                recovery_note = "[CONTINUE] Resume the first unfinished part of the goal above. Preserve required approvals.".into();
                                 self.traces.push_event(
                                     &run_id,
                                     TraceEvent::new(
@@ -7849,6 +7877,15 @@ mod tests {
     }
 
     #[test]
+    fn numbered_and_repeated_steps_continue_but_consent_stays_required() {
+        let goal = "1. Open Notes\n2. Add the title";
+        assert!(super::should_reject_what_next_done(goal, "Shall I continue?"));
+        assert!(super::should_reject_what_next_done("Open Notes and open Calendar", "What's next?"));
+        assert!(!super::should_reject_what_next_done(goal, "I need your approval. Should I proceed?"));
+        assert!(!super::should_reject_what_next_done(goal, "Done with the first and second steps."));
+    }
+
+    #[test]
     fn answers_can_be_read_while_they_arrive() {
         let part = super::partial_answer;
         assert_eq!(part(r#"{"done":"Red, gre"#).as_deref(), Some("Red, gre"));
@@ -8511,7 +8548,8 @@ fn asks_what_next(summary: &str) -> bool {
         "want me to do the rest",
         "let me know what you'd like",
         "ready for the next step",
-        "done with the first",
+        "shall i continue", "shall i go ahead", "should i do the rest",
+        "want me to finish", "would you like me to finish", "what's next",
     ]
     .iter()
     .any(|p| low.contains(p))
@@ -8525,6 +8563,12 @@ fn goal_is_multi_step(goal: &str) -> bool {
     {
         return true;
     }
+    if low.lines().filter(|line| {
+        let line = line.trim_start();
+        let suffix = line.trim_start_matches(|c: char| c.is_ascii_digit());
+        line.starts_with("- ") || line.starts_with("* ") ||
+            (suffix.len() < line.len() && (suffix.starts_with(". ") || suffix.starts_with(") ")))
+    }).take(2).count() == 2 { return true; }
     if !low.contains(" and ") && !low.contains(", ") {
         return false;
     }
@@ -8533,7 +8577,10 @@ fn goal_is_multi_step(goal: &str) -> bool {
         "paste ", "copy ", "download ", "upload ", "send ", "play ", "scroll ", "draw ", "fill ",
         "highlight ", "annotate ", "select ", "toggle ", "create ", "save ", "rename ", "close ",
     ];
-    VERBS.iter().filter(|v| low.contains(**v)).count() >= 2
+    low.split(" and ").flat_map(|part| part.split(", ")).filter(|part| {
+        let part = part.trim_start().trim_start_matches("please ");
+        VERBS.iter().any(|v| part.starts_with(v))
+    }).take(2).count() >= 2 || VERBS.iter().filter(|v| low.contains(**v)).count() >= 2
 }
 
 /// Stops fast models from finishing step 1 of a multi-part request and asking "what next?".
@@ -8543,7 +8590,9 @@ fn should_reject_what_next_done(goal: &str, summary: &str) -> bool {
     const BLOCKER_WORDS: &[&str] = &[
         "could not", "couldn't", "cannot", "can't", "unable", "blocked", "not found",
         "not visible", "permission", "sign in", "log in", "password", "which one",
-        "which file", "missing", "error", "failed",
+        "which file", "missing", "error", "failed", "confirm", "approve", "approval",
+        "consent", "payment", "purchase", "recipient", "sign-in", "log-in", "authentication",
+        "verification code", "choose between", "which account", "overwrite", "destructive",
     ];
     if BLOCKER_WORDS.iter().any(|p| sum_low.contains(p)) {
         return false;

@@ -1,5 +1,10 @@
 # Mochi 5.1.2
 
+- Route standalone questions to chat without an initial screen scan. Block speculative desktop actions in chat and shorten direct API prompts.
+- Keep a compact record of recent attempts during multi-step work. Recognize numbered lists and repeated commands while preserving approval and sign-in requirements.
+- Ignore more side conversations during tasks. Wait for final speech before accepting an unaddressed interruption or a spoken confirmation. Emergency stop remains available.
+- Restore Windows compilation when locating the optional Handy speech runtime.
+
 - Skip redundant screen captures after targeted clicks on accessible browser controls.
 - Send only changed accessibility nodes in supported persistent sessions. Send a full snapshot when the window, tab, element identifiers or page structure changes substantially.
 - Reduce false microphone triggers from low-frequency noise and distant speech. Very quiet commands may need a closer microphone.
