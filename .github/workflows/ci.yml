@@ -26,7 +26,21 @@ jobs:
         with:
           persist-credentials: false
       - name: Test workspace
-        run: cargo test --locked --workspace
+        shell: pwsh
+        run: |
+          # Annotate only Rust test identifiers and compiler codes, never test output.
+          cargo test --locked --workspace --no-fail-fast 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            Write-Output $line
+            if ($line -cmatch '^test ([a-zA-Z0-9_:]+) \.\.\. FAILED$') {
+              Write-Output "::error title=Windows test failed::$($Matches[1])"
+            } elseif ($line -cmatch '^error\[(E[0-9]{4})\]') {
+              Write-Output "::error title=Windows compilation failed::$($Matches[1])"
+            } elseif ($line -cmatch '^(?:error: )?test failed, to rerun pass ([a-zA-Z0-9_ -]+)$') {
+              Write-Output "::error title=Windows test target::$($Matches[1])"
+            }
+          }
+          exit $LASTEXITCODE
       - name: Run Dive Arena replay gates
         run: cargo run --locked -p mochi-app --bin mochi -- arena --trials 20
 
