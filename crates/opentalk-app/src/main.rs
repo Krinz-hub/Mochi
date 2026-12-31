@@ -228,6 +228,7 @@ fn main() -> Result<()> {
     }
 
     let cli = Cli::parse();
+    opentalk_core::paths::validate_data_dir_override().map_err(anyhow::Error::msg)?;
     #[cfg(windows)]
     if cli.command.is_none() {
         let path = std::env::current_exe()?;

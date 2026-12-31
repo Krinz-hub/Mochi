@@ -577,6 +577,16 @@ impl AgentHarness {
         let mut local_cv_checks = 0usize;
         let mut observation_wait_ms = 0u64;
         let mut observation = LastObservation::default();
+        let mut run_evidence = crate::verify::RunEvidence::default();
+        let mut evidence_rejects = 0usize;
+        let mut write_verify_rejects = 0usize;
+        let mut clipboard_guard = crate::verify::ClipboardGuard::new(
+            !crate::verify::goal_requests_clipboard(&input.text),
+            crate::verify::OsClipboard,
+        );
+        if let Some(ref snap) = last_snap {
+            run_evidence.record_snapshot(snap);
+        }
         let mut image_dedup = crate::verify::ImageDeduplicator::new();
         let account_scope_key = format!(
             "{}:{:?}",
@@ -934,6 +944,9 @@ impl AgentHarness {
                                 last_result: std::mem::take(&mut last_action_report),
                                 window: last_snap.as_ref().map(|s| s.window.clone()),
                                 verify: needs_visual_verify, passes: verify_passes, round,
+                                evidence: std::mem::take(&mut run_evidence),
+                                evidence_rejects: std::mem::take(&mut evidence_rejects),
+                                write_verify_rejects: std::mem::take(&mut write_verify_rejects),
                                 created_at: task_created_at,
                             });
                             // Keep at most 2 paused tasks so nested detours resume cleanly while
@@ -1007,6 +1020,10 @@ impl AgentHarness {
                     last_action_report = old.last_result;
                     needs_visual_verify = old.verify;
                     verify_passes = old.passes;
+                    run_evidence = old.evidence;
+                    evidence_rejects = old.evidence_rejects;
+                    write_verify_rejects = old.write_verify_rejects;
+                    clipboard_guard.set_preserve(!crate::verify::goal_requests_clipboard(&input.text));
                     round = old.round.saturating_sub(1);
                     task_created_at = old.created_at;
                     log("Resuming task", &input.text);
@@ -1039,6 +1056,10 @@ impl AgentHarness {
                     premature_done_rejects = 0;
                     needs_visual_verify = false;
                     verify_passes = 0;
+                    evidence_rejects = 0;
+                    write_verify_rejects = 0;
+                    run_evidence.clear_for_new_task(last_snap.as_ref());
+                    clipboard_guard.set_preserve(!crate::verify::goal_requests_clipboard(&input.text));
                     committed_prefix.clear();
                     recent_actions.clear();
                     last_action_report.clear();
@@ -1826,6 +1847,7 @@ impl AgentHarness {
                             || (tool == "open_url" && controller::early_navigation_request(&input.text)));
                     let mut local_steered_in_flight = false;
                     let local_started = Instant::now();
+                    let local_clip_warn = clipboard_guard.before_tool(tool, &args);
                     let local_res = {
                         let local_exec_fut = self.executor.execute_observed(
                             tool,
@@ -1840,6 +1862,7 @@ impl AgentHarness {
                             tokio::select! {
                                 biased;
                                 _ = self.hub.cancelled() => {
+                                    clipboard_guard.after_tool(tool, &args);
                                     let cancel_t0 = Instant::now();
                                     let _ = emergency_release_all_inputs();
                                     exec_gate.on_cancel();
@@ -1881,6 +1904,18 @@ impl AgentHarness {
                     };
                     match local_res {
                         Ok(mut action) => {
+                            clipboard_guard.after_tool(tool, &args);
+                            let in_browser = last_snap
+                                .as_ref()
+                                .is_some_and(|s| opentalk_uia::is_browser_process(&s.window.process_name));
+                            run_evidence.record_tool_outcome(tool, &args, &action.output, in_browser);
+                            if let Some(ref ns) = action.new_snapshot {
+                                run_evidence.record_snapshot(ns);
+                            }
+                            if let Some(w) = local_clip_warn {
+                                action.output.push(' ');
+                                action.output.push_str(&w);
+                            }
                             #[cfg(target_os = "linux")]
                             crate::linux_gameplay::track_origin(&mut cookie_opened, tool, &args, action.opened_fallback);
                             track_scroll(&mut task_record, &mut action, last_snap.as_ref(), &args, exec_gate.dom_generation());
@@ -2052,8 +2087,16 @@ impl AgentHarness {
                                 continue;
                             }
                             final_success = true;
-                            verification_state = if action.observed_effect { VerificationState::Verified }
-                                else { VerificationState::Executed };
+                            // Step effect alone does not prove whole-goal verification unless readback/check confirms it.
+                            if !matches!(verification_state, VerificationState::Uncertain | VerificationState::Blocked) {
+                                verification_state = if action.observed_effect && matches!(tool, "open_app" | "open_url" | "switch_tab" | "window_control" | "scroll") {
+                                    VerificationState::Executed
+                                } else if verification_state == VerificationState::Verified {
+                                    VerificationState::Verified
+                                } else {
+                                    VerificationState::Executed
+                                };
+                            }
                             // Opening, switching and highlighting are visible.
                             final_quiet = true;
                             final_summary = std::mem::take(&mut last_action_report);
@@ -2066,6 +2109,7 @@ impl AgentHarness {
                             break;
                         }
                         Err(e) => {
+                            clipboard_guard.after_tool(tool, &args);
                             self.live_status.write().action_flash = None;
                             self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
                                 "Local action failed", e.to_string()).with_duration(local_started.elapsed().as_millis() as u64));
@@ -2318,10 +2362,16 @@ impl AgentHarness {
                     c.hide();
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-                if let Some((img, w, h, enc_ms, note, detail)) =
-                    capture_visual_verify_frame(verify_passes, MAX_VISUAL_VERIFY_PASSES)
+                if let Some((imgs, w, h, enc_ms, note, detail, primary_hash)) =
+                    capture_visual_verify_frame(
+                        verify_passes,
+                        MAX_VISUAL_VERIFY_PASSES,
+                        last_snap.as_ref().map(|s| &s.window.rect),
+                        run_evidence.edit_bbox,
+                    )
                 {
-                    let encoded = img.base64_data.len() as u64;
+                    run_evidence.note_visual_verify_frame(primary_hash);
+                    let encoded: u64 = imgs.iter().map(|i| i.base64_data.len() as u64).sum();
                     self.traces.record_image_telemetry(
                         &run_id,
                         ImageTelemetry {
@@ -2331,7 +2381,7 @@ impl AgentHarness {
                             height: h,
                             encoded_bytes: encoded,
                             request_bytes: None,
-                            hash_fnv64: fnv1a_64(img.base64_data.as_bytes()),
+                            hash_fnv64: primary_hash,
                             encode_ms: enc_ms,
                             provider_delivered: false,
                             monotonic_ms: Some(started.elapsed().as_millis() as u64),
@@ -2339,7 +2389,7 @@ impl AgentHarness {
                     );
                     verification_frame = true;
                     auto_shot_note = format!("{}\n", note);
-                    pending_images.push(img);
+                    pending_images.extend(imgs);
                     self.set_status_text(format!(
                         "Step {} · Visual verify ({}/{})",
                         step, verify_passes, MAX_VISUAL_VERIFY_PASSES
@@ -2377,7 +2427,7 @@ impl AgentHarness {
             if pending_images.is_empty() {
                 if let Some(ref snap) = last_snap {
                     let is_self = opentalk_uia::is_self_process(&snap.window.process_name);
-                    if !is_self && needs_canvas_vision(snap, &input.text, round) {
+                    if !is_self && snap.window.hwnd != 0 && needs_canvas_vision(snap, &input.text, round) {
                         #[cfg(target_os = "linux")]
                         if let Some(c) = &self.executor.cursor { c.hide(); }
                         let is_paint_draw = snap.window.process_name.eq_ignore_ascii_case("mspaint.exe")
@@ -2630,9 +2680,15 @@ impl AgentHarness {
             if !auto_shot_note.is_empty() {
                 turn_prompt.push_str(&auto_shot_note);
             }
-            if let Some(evo_ctx) = user_evolution.to_prompt_block() {
-                turn_prompt.push_str(&evo_ctx);
-                turn_prompt.push('\n');
+            if round == 1 || needs_session {
+                if let Some(evo_ctx) = user_evolution.relevant_prompt_block(
+                    &input.text,
+                    last_snap.as_ref().map(|s| s.window.process_name.as_str()),
+                    320,
+                ) {
+                    turn_prompt.push_str(&evo_ctx);
+                    turn_prompt.push('\n');
+                }
             }
             if let Some(hint) = user_evolution.reply_guidance(
                 &input.text, prior_history.last().map(|turn| turn.goal.as_str())
@@ -2651,9 +2707,11 @@ impl AgentHarness {
                 turn_prompt.push_str(&snap.to_compact_prompt(90));
             }
             if cfg.realtime_mode || cfg.reasoning_effort == opentalk_core::ReasoningEffort::None {
-                turn_prompt.push_str("\n[REAL-TIME FAST PATH]: Keep reasoning near zero and emit {\"steps\":[...]} immediately. Do not add precautionary wait or snippet/screenshot calls after routine typing or keypresses; batch deterministic actions (e.g., 6-12 directional keys in grid games, or final type_text + done when speech is final).");
-            } else if !input.text.trim().is_empty() {
-                turn_prompt.push_str("\n[OBSERVE -> ACT -> VALIDATE]: Read the live screen elements above first. Do NOT dump an entire task in one blind batch — execute only 1-3 clear visible UI steps on real elements, then check the updated screen on the next turn to verify every requirement the user asked for. Only emit {\"done\":\"...\"} after validating on screen that everything matches perfectly (except pure knowledge questions, which you answer directly in one step).");
+                if round == 1 || needs_session {
+                    turn_prompt.push_str("\n[REAL-TIME FAST PATH]: Keep reasoning near zero and emit {\"steps\":[...]} immediately. Do not add precautionary wait or snippet/screenshot calls after routine typing or keypresses; batch deterministic actions (e.g., 6-12 directional keys in grid games, or final type_text + done when speech is final).");
+                }
+            } else if !input.text.trim().is_empty() && (round == 1 || needs_session) {
+                turn_prompt.push_str("\n[OBSERVE -> ACT -> VALIDATE]: Read the live screen elements above first. Batch deterministic same-window steps in ONE turn; stop and re-read after app switches, conditional branches, or before done. Distinguish observed evidence from inference — never substitute a title/fallback for a missing element, and report unverified/partial info plainly instead of guessing. Only emit {\"done\":\"...\"} after checking the requested outcome.");
             }
             turn_prompt.push_str("\nReply with ONE JSON object for the next action (or {\"done\":\"<verified summary>\"} only after the action actually succeeded):");
 
@@ -3526,6 +3584,7 @@ impl AgentHarness {
                                 .with_tool(&s_act.step.tool, s_act.step.args.clone()),
                             );
                             let stream_started = Instant::now();
+                            let stream_clip_warn = clipboard_guard.before_tool(&s_act.step.tool, &s_act.step.args);
                             let streamed = self
                                 .executor
                                 .execute_batch_step(
@@ -3540,6 +3599,18 @@ impl AgentHarness {
                                 )
                                 .await;
                             if let Ok(mut exec) = streamed {
+                                clipboard_guard.after_tool(&s_act.step.tool, &s_act.step.args);
+                                let in_browser = last_snap
+                                    .as_ref()
+                                    .is_some_and(|s| opentalk_uia::is_browser_process(&s.window.process_name));
+                                run_evidence.record_tool_outcome(&s_act.step.tool, &s_act.step.args, &exec.output, in_browser);
+                                if let Some(ref ns) = exec.new_snapshot {
+                                    run_evidence.record_snapshot(ns);
+                                }
+                                if let Some(w) = stream_clip_warn {
+                                    exec.output.push(' ');
+                                    exec.output.push_str(&w);
+                                }
                                 #[cfg(target_os = "linux")]
                                 if exec.aborted_by_user {
                                     self.hub.request_cancel();
@@ -3572,8 +3643,10 @@ impl AgentHarness {
                                     local_cv_checks += 1;
                                 }
                                 if is_mutating_desktop_tool(&exec.tool) {
-                                    verification_state = if exec.observed_effect { VerificationState::Verified }
-                                        else { VerificationState::Executed };
+                                    // Low-level observed effect proves the action ran, NOT whole-goal verification.
+                                    if !matches!(verification_state, VerificationState::Uncertain | VerificationState::Blocked) {
+                                        verification_state = VerificationState::Executed;
+                                    }
                                     model_executed_actions += 1;
                                 }
                                 if is_non_nav_interaction_tool(&exec.tool) {
@@ -3601,6 +3674,7 @@ impl AgentHarness {
                                     last_snap = Some(s);
                                 }
                             } else if let Err(err) = streamed {
+                                clipboard_guard.after_tool(&s_act.step.tool, &s_act.step.args);
                                 #[cfg(target_os = "linux")]
                                 {
                                     early.failed = true;
@@ -3835,7 +3909,7 @@ impl AgentHarness {
             };
 
             if !resp.thoughts.trim().is_empty() {
-
+                run_evidence.record_thought(resp.thoughts.trim());
                 self.traces.push_event(
                     &run_id,
                     TraceEvent::new(
@@ -3964,6 +4038,7 @@ impl AgentHarness {
                 AgentDecision::Ignore => unreachable!("handled before dispatch"),
                 AgentDecision::Done { thought, summary, quiet } => {
                     if let Some(th) = thought {
+                        run_evidence.record_thought(&th);
                         self.traces.push_event(
                             &run_id,
                             TraceEvent::new(step, TraceEventKind::ModelThought, "Plan Thought", th),
@@ -4157,10 +4232,16 @@ impl AgentHarness {
                             c.hide();
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-                        if let Some((img, w, h, enc_ms, note, detail)) =
-                            capture_visual_verify_frame(verify_passes, MAX_VISUAL_VERIFY_PASSES)
+                        if let Some((imgs, w, h, enc_ms, note, detail, primary_hash)) =
+                            capture_visual_verify_frame(
+                                verify_passes,
+                                MAX_VISUAL_VERIFY_PASSES,
+                                last_snap.as_ref().map(|s| &s.window.rect),
+                                run_evidence.edit_bbox,
+                            )
                         {
-                            let encoded = img.base64_data.len() as u64;
+                            run_evidence.note_visual_verify_frame(primary_hash);
+                            let encoded: u64 = imgs.iter().map(|i| i.base64_data.len() as u64).sum();
                             self.traces.record_image_telemetry(
                                 &run_id,
                                 ImageTelemetry {
@@ -4170,14 +4251,14 @@ impl AgentHarness {
                                     height: h,
                                     encoded_bytes: encoded,
                                     request_bytes: None,
-                                    hash_fnv64: fnv1a_64(img.base64_data.as_bytes()),
+                                    hash_fnv64: primary_hash,
                                     encode_ms: enc_ms,
                                     provider_delivered: false,
                                     monotonic_ms: Some(started.elapsed().as_millis() as u64),
                                 },
                             );
                             pending_images.clear();
-                            pending_images.push(img);
+                            pending_images.extend(imgs);
                             verification_frame = true;
                             recovery_note = note;
                             self.set_status_text(format!(
@@ -4253,6 +4334,23 @@ impl AgentHarness {
                             ),
                         );
                         continue;
+                    }
+                    // Check heading/title substitution BEFORE triggering a generic missing-claim screenshot.
+                    if let Some(reason) = run_evidence.check_unsupported_heading_claim(&input.text, &summary) {
+                        if evidence_rejects == 0 && !self.hub.is_cancelled() {
+                            evidence_rejects += 1;
+                            recovery_note = reason;
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(
+                                    step,
+                                    TraceEventKind::LocalDecision,
+                                    "Rejected unsupported heading claim",
+                                    &recovery_note,
+                                ),
+                            );
+                            continue;
+                        }
                     }
                     // Anti-false-"not on screen" check: before letting the model claim a requested
                     // document/file/control is missing when it only saw truncated UIA text, grab ONE
@@ -4332,7 +4430,43 @@ impl AgentHarness {
                             continue;
                         }
                     }
-                    final_success = !is_clarification_or_incomplete(&summary);
+                    let done_eval = evaluate_done_evidence(
+                        &input.text,
+                        summary,
+                        &mut run_evidence,
+                        last_snap.as_ref(),
+                        &mut evidence_rejects,
+                        &mut write_verify_rejects,
+                        verification_state,
+                        verify_passes,
+                        MAX_VISUAL_VERIFY_PASSES,
+                        self.hub.is_cancelled(),
+                        &mut |title, detail, is_status| {
+                            let kind = if is_status {
+                                TraceEventKind::StatusUpdate
+                            } else {
+                                TraceEventKind::LocalDecision
+                            };
+                            self.traces.push_event(&run_id, TraceEvent::new(step, kind, title, detail));
+                        },
+                    );
+                    let (summary, withheld_unverified) = match done_eval {
+                        DoneEvidenceOutcome::Retry(note) => {
+                            recovery_note = note;
+                            continue;
+                        }
+                        DoneEvidenceOutcome::Finalize { summary, withheld, state } => {
+                            verification_state = state;
+                            (summary, withheld)
+                        }
+                    };
+                    final_success = !withheld_unverified && !is_clarification_or_incomplete(&summary);
+                    if !final_success
+                        && crate::verify::summary_reports_missing_or_uncertain(&summary)
+                        && verification_state != VerificationState::Blocked
+                    {
+                        verification_state = VerificationState::Uncertain;
+                    }
                     final_quiet = quiet;
                     final_summary = summary;
                     if final_success && !pending.is_empty() {
@@ -4431,6 +4565,7 @@ impl AgentHarness {
                         }
                     }
                     if let Some(th) = thought {
+                        run_evidence.record_thought(&th);
                         if plans_ahead {
                             strong_plan = th.clone();
                         }
@@ -4513,9 +4648,22 @@ impl AgentHarness {
                             } else {
                                 let next = &batch_steps[i + 1];
                                 if next.tool == "done" && input.is_final {
-                                    // Batch terminates immediately on the next step — never waste
-                                    // 450–1950ms on a CV + UIA snapshot that gets discarded!
-                                    return false;
+                                    // Read back DOM (without CV polling) on the step right before `done`
+                                    // whenever this batch wrote text or pasted files earlier in the batch.
+                                    let batch_has_write_or_paste = batch_steps[..=i].iter().any(|s| {
+                                        (s.tool == "type_text"
+                                            && !s
+                                                .args
+                                                .get("press_enter")
+                                                .and_then(|v| v.as_bool())
+                                                .unwrap_or(false))
+                                            || (matches!(s.tool.as_str(), "clipboard_write" | "clipboard_copy_files")
+                                                && s.args
+                                                    .get("paste")
+                                                    .and_then(|v| v.as_bool())
+                                                    .unwrap_or(false))
+                                    });
+                                    return batch_has_write_or_paste;
                                 }
                                 let curr_is_plain_sleep = batch_steps[i].tool == "wait"
                                     && !crate::executor::has_semantic_dom_watch(&batch_steps[i].args)
@@ -4831,11 +4979,14 @@ impl AgentHarness {
                                     c.hide();
                                 }
                                 tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-                                if let Some((img, w, h, enc_ms, note, detail)) = capture_visual_verify_frame(
+                                if let Some((imgs, w, h, enc_ms, note, detail, primary_hash)) = capture_visual_verify_frame(
                                     verify_passes,
                                     MAX_VISUAL_VERIFY_PASSES,
+                                    last_snap.as_ref().map(|s| &s.window.rect),
+                                    run_evidence.edit_bbox,
                                 ) {
-                                    let encoded = img.base64_data.len() as u64;
+                                    run_evidence.note_visual_verify_frame(primary_hash);
+                                    let encoded: u64 = imgs.iter().map(|i| i.base64_data.len() as u64).sum();
                                     self.traces.record_image_telemetry(
                                         &run_id,
                                         ImageTelemetry {
@@ -4845,14 +4996,14 @@ impl AgentHarness {
                                             height: h,
                                             encoded_bytes: encoded,
                                             request_bytes: None,
-                                            hash_fnv64: fnv1a_64(img.base64_data.as_bytes()),
+                                            hash_fnv64: primary_hash,
                                             encode_ms: enc_ms,
                                             provider_delivered: false,
                                             monotonic_ms: Some(started.elapsed().as_millis() as u64),
                                         },
                                     );
                                     pending_images.clear();
-                                    pending_images.push(img);
+                                    pending_images.extend(imgs);
                                     verification_frame = true;
                                     recovery_note = note;
                                     self.set_status_text(format!(
@@ -4923,7 +5074,44 @@ impl AgentHarness {
                                 );
                                 break;
                             }
-                            final_success = !is_clarification_or_incomplete(&final_summary);
+                            let done_eval = evaluate_done_evidence(
+                                &input.text,
+                                std::mem::take(&mut final_summary),
+                                &mut run_evidence,
+                                last_snap.as_ref(),
+                                &mut evidence_rejects,
+                                &mut write_verify_rejects,
+                                verification_state,
+                                verify_passes,
+                                MAX_VISUAL_VERIFY_PASSES,
+                                self.hub.is_cancelled(),
+                                &mut |title, detail, is_status| {
+                                    let kind = if is_status {
+                                        TraceEventKind::StatusUpdate
+                                    } else {
+                                        TraceEventKind::LocalDecision
+                                    };
+                                    self.traces.push_event(&run_id, TraceEvent::new(step, kind, title, detail));
+                                },
+                            );
+                            let withheld_unverified = match done_eval {
+                                DoneEvidenceOutcome::Retry(note) => {
+                                    recovery_note = note;
+                                    break;
+                                }
+                                DoneEvidenceOutcome::Finalize { summary, withheld, state } => {
+                                    final_summary = summary;
+                                    verification_state = state;
+                                    withheld
+                                }
+                            };
+                            final_success = !withheld_unverified && !is_clarification_or_incomplete(&final_summary);
+                            if !final_success
+                                && crate::verify::summary_reports_missing_or_uncertain(&final_summary)
+                                && verification_state != VerificationState::Blocked
+                            {
+                                verification_state = VerificationState::Uncertain;
+                            }
                             final_quiet = planned.args.get("quiet").and_then(|v| v.as_bool()) == Some(true);
                             if final_success && !pending.is_empty() && !is_placeholder_done(&final_summary) {
                                 transition = Some(Change::Finished);
@@ -5205,6 +5393,7 @@ impl AgentHarness {
                         let observe_after = step_needs_observe[idx];
                         let is_watch_tool = matches!(planned.tool.as_str(), "wait" | "watch_dom");
                         let action_started = Instant::now();
+                        let batch_clip_warn = clipboard_guard.before_tool(&planned.tool, &planned.args);
                         let exec_res = {
                             let exec_fut = self.executor.execute_batch_step(
                                 &planned.tool,
@@ -5221,6 +5410,7 @@ impl AgentHarness {
                                 tokio::select! {
                                     biased;
                                     _ = self.hub.cancelled() => {
+                                        clipboard_guard.after_tool(&planned.tool, &planned.args);
                                         let cancel_t0 = Instant::now();
                                         let _ = emergency_release_all_inputs();
                                         exec_gate.on_cancel();
@@ -5274,6 +5464,24 @@ impl AgentHarness {
                         };
                         match exec_res {
                             Ok(mut exec) => {
+                                clipboard_guard.after_tool(&planned.tool, &planned.args);
+                                let prev_whole_copy = run_evidence.clipboard_whole_page_copy;
+                                let in_browser = last_snap
+                                    .as_ref()
+                                    .is_some_and(|s| opentalk_uia::is_browser_process(&s.window.process_name));
+                                run_evidence.record_tool_outcome(&planned.tool, &planned.args, &exec.output, in_browser);
+                                if let Some(ref ns) = exec.new_snapshot {
+                                    run_evidence.record_snapshot(ns);
+                                }
+                                if let Some(w) = batch_clip_warn {
+                                    exec.output.push(' ');
+                                    exec.output.push_str(&w);
+                                }
+                                if !prev_whole_copy && run_evidence.clipboard_whole_page_copy {
+                                    exec.output.push_str(
+                                        " [CLIPBOARD NOTE: whole-page copy touched the clipboard; prefer reading DOM headings/text or a screenshot instead of copying all page source. Prior clipboard will be restored on finish where supported.]",
+                                    );
+                                }
                                 #[cfg(target_os = "linux")]
                                 crate::linux_gameplay::track_origin(&mut cookie_opened, &planned.tool, &planned.args, exec.opened_fallback);
                                 track_scroll(&mut task_record, &mut exec, last_snap.as_ref(), &planned.args,
@@ -5301,8 +5509,10 @@ impl AgentHarness {
                                     local_cv_checks += 1;
                                 }
                                 if is_mutating_desktop_tool(&exec.tool) {
-                                    verification_state = if exec.observed_effect { VerificationState::Verified }
-                                        else { VerificationState::Executed };
+                                    // Low-level observed effect proves the action ran, NOT whole-goal verification.
+                                    if !matches!(verification_state, VerificationState::Uncertain | VerificationState::Blocked) {
+                                        verification_state = VerificationState::Executed;
+                                    }
                                     model_executed_actions += 1;
                                 }
                                 if is_non_nav_interaction_tool(&exec.tool) {
@@ -5613,6 +5823,7 @@ impl AgentHarness {
                                 }
                             }
                             Err(err) => {
+                                clipboard_guard.after_tool(&planned.tool, &planned.args);
                                 #[cfg(target_os = "linux")]
                                 progress.input_failed(&planned.tool);
                                 escalation.record_stuck(strong_model);
@@ -5660,6 +5871,55 @@ impl AgentHarness {
         }
         if !silent && final_summary.is_empty() {
             final_summary = format!("Reached max steps ({}).", cfg.max_steps);
+        }
+
+        // Restore any clipboard content transiently overwritten during this run (unless the user asked to copy).
+        match clipboard_guard.restore() {
+            crate::verify::ClipboardRestoreOutcome::Skipped => {}
+            crate::verify::ClipboardRestoreOutcome::Restored => {
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        steps_taken,
+                        TraceEventKind::StatusUpdate,
+                        "Clipboard restored",
+                        "Restored the clipboard content captured before an intermediate copy/paste.",
+                    ),
+                );
+            }
+            crate::verify::ClipboardRestoreOutcome::UserModified => {
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        steps_taken,
+                        TraceEventKind::StatusUpdate,
+                        "Clipboard preserved (user modified)",
+                        "Skipped restore because the clipboard changed again after the agent copy.",
+                    ),
+                );
+            }
+            crate::verify::ClipboardRestoreOutcome::Unrestorable(reason) => {
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        steps_taken,
+                        TraceEventKind::StatusUpdate,
+                        "Clipboard restore unavailable",
+                        format!("Could not safely snapshot/restore original clipboard: {reason}."),
+                    ),
+                );
+            }
+            crate::verify::ClipboardRestoreOutcome::Failed(err) => {
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(
+                        steps_taken,
+                        TraceEventKind::Error,
+                        "Clipboard restore failed",
+                        err,
+                    ),
+                );
+            }
         }
 
         // The action cue fades independently, even for tasks shorter than one frame.
@@ -5748,7 +6008,13 @@ impl AgentHarness {
             let active_app = last_snap
                 .as_ref()
                 .map(|s| s.window.process_name.as_str());
-            evo.record_task(&input.text, active_app, final_success, &final_summary);
+            evo.record_task_with_verification(
+                &input.text,
+                active_app,
+                final_success,
+                &final_summary,
+                verification_state == VerificationState::Verified,
+            );
             let _ = evo.save();
         }
 
@@ -6232,10 +6498,117 @@ fn is_visual_creation_batch(
     mutating_canvas_steps >= 2
 }
 
+enum DoneEvidenceOutcome {
+    Retry(String),
+    Finalize {
+        summary: String,
+        withheld: bool,
+        state: VerificationState,
+    },
+}
+
+/// Shared honest-completion gate for both `AgentDecision::Done` and inline batch `done`.
+/// Enforces heading/title evidence, target-window readback across all tracked writes,
+/// and explicit `Uncertain` downgrade when a visual defect remains unresolved at budget exhaustion.
+#[allow(clippy::too_many_arguments)]
+fn evaluate_done_evidence(
+    goal: &str,
+    mut summary: String,
+    evidence: &mut crate::verify::RunEvidence,
+    snap: Option<&UiSnapshot>,
+    evidence_rejects: &mut usize,
+    write_verify_rejects: &mut usize,
+    mut state: VerificationState,
+    verify_passes: usize,
+    max_verify_passes: usize,
+    cancelled: bool,
+    emit: &mut impl FnMut(&str, &str, bool),
+) -> DoneEvidenceOutcome {
+    let mut withheld = false;
+    if let Some(reason) = evidence.check_unsupported_heading_claim(goal, &summary) {
+        if *evidence_rejects == 0 && !cancelled {
+            *evidence_rejects += 1;
+            emit("Rejected unsupported heading claim", &reason, false);
+            return DoneEvidenceOutcome::Retry(reason);
+        }
+        withheld = true;
+        state = VerificationState::Uncertain;
+        summary = format!(
+            "Unverified: could not confirm the requested heading from observed page evidence. Withheld unsupported claim: {summary}"
+        );
+        emit("Withheld unverified heading claim", &summary, true);
+    }
+
+    if !withheld && !cancelled && evidence.saw_visual_defect {
+        let cleared = evidence
+            .last_visual_verify_hash
+            .is_some_and(|h| evidence.try_clear_visual_defect(h, &summary));
+        if !cleared {
+            let note = evidence
+                .visual_defect_note
+                .clone()
+                .unwrap_or_else(|| "earlier visual verification reported a defect".into());
+            if verify_passes < max_verify_passes {
+                let msg = format!(
+                    "[UNRESOLVED VISUAL DEFECT]: Prior check flagged a defect ({note}). Re-check a fresh post-repair frame and fix it before calling done."
+                );
+                emit("Rejected done with unresolved visual defect", &msg, false);
+                return DoneEvidenceOutcome::Retry(msg);
+            }
+            withheld = true;
+            state = VerificationState::Uncertain;
+            summary = format!(
+                "Unverified/partial: bounded visual verification ended ({verify_passes}/{max_verify_passes}) with an unresolved defect ({note}). Reported summary: {summary}"
+            );
+            emit("Downgraded unresolved visual defect to Uncertain", &summary, true);
+        }
+    }
+
+    if !withheld && !crate::verify::summary_reports_missing_or_uncertain(&summary) && !cancelled {
+        if let Some(snap) = snap {
+            if let Some(wcheck) = evidence.verify_all_writes(snap) {
+                match wcheck.state {
+                    VerificationState::Verified => {
+                        if !matches!(state, VerificationState::Uncertain | VerificationState::Blocked) {
+                            state = VerificationState::Verified;
+                        }
+                    }
+                    VerificationState::Checking => {
+                        if *write_verify_rejects == 0 {
+                            *write_verify_rejects += 1;
+                            let msg = format!(
+                                "[VERIFY WRITE]: {} Check the target editor before calling done.",
+                                wcheck.evidence
+                            );
+                            emit("Rejected unverified write done", &wcheck.evidence, false);
+                            return DoneEvidenceOutcome::Retry(msg);
+                        }
+                        state = VerificationState::Uncertain;
+                    }
+                    VerificationState::Uncertain => {
+                        if state == VerificationState::Verified {
+                            state = VerificationState::Executed;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    DoneEvidenceOutcome::Finalize {
+        summary,
+        withheld,
+        state,
+    }
+}
+
 fn capture_visual_verify_frame(
     pass: usize,
     max_passes: usize,
-) -> Option<(ChatImage, u32, u32, u64, String, String)> {
+    win_rect: Option<&opentalk_uia::Rect>,
+    edit_bbox: Option<(i32, i32, i32, i32)>,
+) -> Option<(Vec<ChatImage>, u32, u32, u64, String, String, u64)> {
     let cap_t0 = Instant::now();
     let shot = opentalk_cursor::capture_screenshot(
         opentalk_cursor::ScreenResolution::P360,
@@ -6243,17 +6616,53 @@ fn capture_visual_verify_frame(
         &[],
     )
     .ok()?;
+    let primary_hash = fnv1a_64(shot.base64_data.as_bytes());
+    let mut images = vec![ChatImage {
+        mime_type: shot.mime_type,
+        base64_data: shot.base64_data,
+    }];
+    let mut roi_desc = String::new();
+    if let (Some(bbox), Some(wr)) = (edit_bbox, win_rect) {
+        if let Some((left, top, width, height)) = crate::verify::pad_edit_bbox(bbox, wr, 56) {
+            if let Ok(roi) = opentalk_cursor::capture_screenshot(
+                opentalk_cursor::ScreenResolution::P480,
+                opentalk_cursor::ScreenshotScope::Region {
+                    left,
+                    top,
+                    width,
+                    height,
+                },
+                &[],
+            ) {
+                roi_desc = format!(
+                    " + focused ROI crop ({}x{}, {}KB, region x={}..{}, y={}..{})",
+                    roi.img_width,
+                    roi.img_height,
+                    (roi.size_bytes + 512) / 1024,
+                    left,
+                    left + width,
+                    top,
+                    top + height
+                );
+                images.push(ChatImage {
+                    mime_type: roi.mime_type,
+                    base64_data: roi.base64_data,
+                });
+            }
+        }
+    }
     let enc_ms = cap_t0.elapsed().as_millis() as u64;
     let kb = (shot.size_bytes + 512) / 1024;
     let max_x = shot.orig_left + shot.orig_width as i32;
     let max_y = shot.orig_top + shot.orig_height as i32;
     let note = format!(
-        "[VISUAL VERIFY CHECKPOINT (PASS {}/{}) — 360p FRAME ({}x{}, {}KB)]: Screen origin=({},{}), original size={}x{}, VALID WINDOW BOUNDS x={}..{}, y={}..{}. Convert image pixel (ix,iy) to screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{} (MUST stay strictly within x={}..{}, y={}..{}!).\nClosely inspect the ACTUAL pixels in this fresh 360p screenshot! Check for:\n1) Wrong colors, unfilled white regions/window panes, white slivers/seams, or leaked bucket fills\n2) Missing details, crooked lines, occluded shapes behind opaque fills, or wrong labels\n3) Any unfinished part of the user's request (including 3D camera rotation/angle/framing in Blender)\nIf you spot ANY visible defect, fix ALL defects in ONE clean polish batch now using exact coordinates strictly inside x={}..{}, y={}..{}. ONLY reply with {{\"done\":\"<verified summary>\"}} once every requested detail and color visually matches!",
+        "[VISUAL VERIFY CHECKPOINT (PASS {}/{}) — 360p FRAME ({}x{}, {}KB){}]: Screen origin=({},{}), original size={}x{}, VALID WINDOW BOUNDS x={}..{}, y={}..{}. Convert image pixel (ix,iy) to screen coords: x = {} + ix*{}/{}, y = {} + iy*{}/{} (MUST stay strictly within x={}..{}, y={}..{}!).\nClosely inspect the ACTUAL pixels in this fresh screenshot{}! Check for:\n1) Wrong colors, unfilled regions, gaps/seams, or leaked fills\n2) Missing details, crooked lines, occluded shapes, or wrong labels\n3) Any unfinished part of the user's request\nIf you spot ANY visible defect, fix ALL defects in ONE clean polish batch now using exact coordinates strictly inside x={}..{}, y={}..{}. Note: if any defect remains unresolved after pass {}/{}, report it honestly as unverified/partial instead of claiming verified.",
         pass,
         max_passes,
         shot.img_width,
         shot.img_height,
         kb,
+        roi_desc,
         shot.orig_left,
         shot.orig_top,
         shot.orig_width,
@@ -6272,26 +6681,19 @@ fn capture_visual_verify_frame(
         max_x,
         shot.orig_top,
         max_y,
+        if roi_desc.is_empty() { "" } else { " and the zoomed ROI crop" },
         shot.orig_left,
         max_x,
         shot.orig_top,
         max_y,
+        pass,
+        max_passes,
     );
     let detail = format!(
-        "Captured 360p verify frame ({}x{}, {}KB) — pass {}/{}",
-        shot.img_width, shot.img_height, kb, pass, max_passes
+        "Captured 360p verify frame ({}x{}, {}KB){} — pass {}/{}",
+        shot.img_width, shot.img_height, kb, roi_desc, pass, max_passes
     );
-    Some((
-        ChatImage {
-            mime_type: shot.mime_type,
-            base64_data: shot.base64_data,
-        },
-        shot.img_width,
-        shot.img_height,
-        enc_ms,
-        note,
-        detail,
-    ))
+    Some((images, shot.img_width, shot.img_height, enc_ms, note, detail, primary_hash))
 }
 
 /// Computes exact screen coordinates of all 20 standard Windows 11 MS Paint palette swatches
@@ -7251,6 +7653,7 @@ fn is_clarification_or_incomplete(summary: &str) -> bool {
         || low.contains("cannot verify")
         || low.contains("canvas is blank")
         || low.contains("nothing was drawn")
+        || crate::verify::summary_reports_missing_or_uncertain(s)
 }
 
 #[cfg(test)]
@@ -8551,4 +8954,79 @@ fn parses_cv_changed_tile_counts_for_visual_scroll_verification() {
         parse_cv_changed_tiles("Sent scroll down x3 [CV: no visual screen change in 110ms]"),
         None
     );
+}
+
+#[test]
+fn done_evidence_gate_enforces_visual_defect_retry_and_budget_exhaustion_uncertainty() {
+    let mut ev = crate::verify::RunEvidence::default();
+    ev.note_visual_verify_frame(10);
+    ev.record_thought("Visual check found a distinct pixel gap between sections.");
+    let mut er = 0;
+    let mut wr = 0;
+    let mut logs = Vec::new();
+    let mut emit = |t: &str, _d: &str, _s: bool| logs.push(t.to_string());
+
+    // Budget left (1/2) -> retries instead of claiming Verified.
+    match evaluate_done_evidence(
+        "Fix layout gap",
+        "Looks finished.".into(),
+        &mut ev,
+        None,
+        &mut er,
+        &mut wr,
+        VerificationState::Executed,
+        1,
+        2,
+        false,
+        &mut emit,
+    ) {
+        DoneEvidenceOutcome::Retry(msg) => assert!(msg.contains("UNRESOLVED VISUAL DEFECT")),
+        other => panic!("expected retry, got {}", match other { DoneEvidenceOutcome::Finalize { summary, .. } => summary, _ => String::new() }),
+    }
+
+    // Budget exhausted (2/2) with same image hash -> downgrades to Uncertain.
+    match evaluate_done_evidence(
+        "Fix layout gap",
+        "Looks finished.".into(),
+        &mut ev,
+        None,
+        &mut er,
+        &mut wr,
+        VerificationState::Executed,
+        2,
+        2,
+        false,
+        &mut emit,
+    ) {
+        DoneEvidenceOutcome::Finalize { withheld, state, summary } => {
+            assert!(withheld);
+            assert_eq!(state, VerificationState::Uncertain);
+            assert!(summary.starts_with("Unverified/partial:"));
+        }
+        DoneEvidenceOutcome::Retry(_) => panic!("expected Uncertain finalize at exhausted budget"),
+    }
+
+    // Newer image hash with no defect clears cleanly.
+    ev.note_visual_verify_frame(20);
+    match evaluate_done_evidence(
+        "Fix layout gap",
+        "Aligned with no visible gap.".into(),
+        &mut ev,
+        None,
+        &mut er,
+        &mut wr,
+        VerificationState::Executed,
+        2,
+        2,
+        false,
+        &mut emit,
+    ) {
+        DoneEvidenceOutcome::Finalize { withheld, state, .. } => {
+            assert!(!withheld);
+            assert_eq!(state, VerificationState::Executed);
+        }
+        DoneEvidenceOutcome::Retry(_) => panic!("expected finalize after fresh clear frame"),
+    }
+    assert!(logs.iter().any(|l| l == "Rejected done with unresolved visual defect"));
+    assert!(logs.iter().any(|l| l == "Downgraded unresolved visual defect to Uncertain"));
 }

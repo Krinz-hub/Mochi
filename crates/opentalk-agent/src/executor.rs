@@ -382,7 +382,19 @@ impl ToolExecutor {
             && args.get("action").and_then(Value::as_str) == Some("workspace")
             && (std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|s| !s.is_empty())
                 || std::env::var_os("NIRI_SOCKET").is_some_and(|s| !s.is_empty()));
-        let cv_baseline = if observe_after && !native_workspace_check && !frame_follows_keys
+        let skip_cv_for_native_uia = last_snap.is_some_and(|s| {
+            !is_chromium_or_browser(&s.window.process_name)
+                && !opentalk_uia::engine::is_zero_uia_gpu_process(&s.window.process_name)
+                && s.nodes.iter().filter(|n| n.is_interactive()).count() >= 8
+        }) && matches!(tool, "click" | "select" | "toggle" | "hotkey")
+            && !(tool == "click"
+                && args.get("id").is_none()
+                && args.get("name").is_none()
+                && args.get("x").is_some());
+        let cv_baseline = if observe_after
+            && !skip_cv_for_native_uia
+            && !native_workspace_check
+            && !frame_follows_keys
             && !has_dom_watch_args
             && matches!(
                 tool,
@@ -712,20 +724,19 @@ impl ToolExecutor {
                     output = launch?;
                     if observe_after {
                         let wait_budget_ms = if is_slow_launch_app(&app_low) { 4500 } else { 1500 };
-                        let settle_after_ms = if is_slow_launch_app(&app_low) { 500 } else { 260 };
                         let deadline = Instant::now() + Duration::from_millis(wait_budget_ms);
                         while Instant::now() < deadline {
                             if cancel_hub.as_ref().is_some_and(|h| h.is_cancelled()) {
                                 break;
                             }
-                            tokio::time::sleep(Duration::from_millis(180)).await;
+                            tokio::time::sleep(Duration::from_millis(60)).await;
                             if let Ok(wins) = self.uia.list_windows().await {
                                 if let Some(launched) = wins.into_iter().find(|w| {
                                     !opentalk_uia::is_self_window(w)
                                         && window_matches_app(w, &window_keys)
                                 }) {
                                     let _ = manage_window_hwnd(launched.hwnd, WindowAction::Focus);
-                                    tokio::time::sleep(Duration::from_millis(settle_after_ms)).await;
+                                    // Post-action UIA readiness loop confirms the window is ready without a blind sleep.
                                     break;
                                 }
                             }
@@ -733,7 +744,7 @@ impl ToolExecutor {
                     }
                 }
                 need_dom_refresh = true;
-                settle_ms = 85;
+                settle_ms = 0;
             }
 
             "list_apps" => {

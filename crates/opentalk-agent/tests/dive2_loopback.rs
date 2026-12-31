@@ -13,9 +13,52 @@ use opentalk_cursor::AppCatalog;
 use opentalk_providers::ProviderEngine;
 use opentalk_uia::UiaEngine;
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn run_isolated(child_name: &str) {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!(
+        "mochi-dive2-{}-{child_name}-{nonce}",
+        std::process::id()
+    ));
+    let data_dir = root.join("data");
+    let tmp_dir = root.join("tmp");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", child_name, "--ignored", "--nocapture"])
+        .env("OPENTALK_DATA_DIR", &data_dir)
+        .env("TMPDIR", &tmp_dir)
+        .status()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(status.success(), "isolated child test {child_name} failed: {status}");
+}
+
+fn assert_isolated_data_dir() -> PathBuf {
+    let raw = std::env::var_os("OPENTALK_DATA_DIR")
+        .expect("OPENTALK_DATA_DIR must be set to a scratch directory before running this test");
+    let dir = PathBuf::from(raw);
+    assert!(dir.is_absolute(), "OPENTALK_DATA_DIR must be absolute: {}", dir.display());
+    for (var, sub) in [
+        ("HOME", "Library/Application Support/Opentalk"),
+        ("HOME", ".config/Opentalk"),
+        ("XDG_CONFIG_HOME", "Opentalk"),
+        ("APPDATA", "Opentalk"),
+        ("LOCALAPPDATA", "Opentalk"),
+    ] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            assert!(!dir.starts_with(base.join(sub)), "refusing to use real app data dir: {}", dir.display());
+        }
+    }
+    dir
+}
 
 fn shared_uia() -> UiaEngine {
     static UIA: OnceLock<UiaEngine> = OnceLock::new();
@@ -63,8 +106,15 @@ fn sse_chunk(delta: &str) -> String {
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn streams_jsonl_actions_once_reuses_readiness_cache_and_records_metrics() {
+    run_isolated("streams_jsonl_actions_once_reuses_readiness_cache_and_records_metrics_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn streams_jsonl_actions_once_reuses_readiness_cache_and_records_metrics() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn streams_jsonl_actions_once_reuses_readiness_cache_and_records_metrics_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let request_count = Arc::new(AtomicUsize::new(0));
@@ -202,8 +252,15 @@ async fn streams_jsonl_actions_once_reuses_readiness_cache_and_records_metrics()
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn unreachable_endpoint_blocks_local_launch_with_clear_network_diagnosis() {
+    run_isolated("unreachable_endpoint_blocks_local_launch_with_clear_network_diagnosis_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn unreachable_endpoint_blocks_local_launch_with_clear_network_diagnosis() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn unreachable_endpoint_blocks_local_launch_with_clear_network_diagnosis_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let hub = SteeringHub::new();
     let traces = TraceStore::new();
     let harness = AgentHarness::new(
@@ -243,8 +300,15 @@ async fn unreachable_endpoint_blocks_local_launch_with_clear_network_diagnosis()
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn warm_mini_actions_execute_locally_with_zero_model_calls_and_fast_latency() {
+    run_isolated("warm_mini_actions_execute_locally_with_zero_model_calls_and_fast_latency_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn warm_mini_actions_execute_locally_with_zero_model_calls_and_fast_latency() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn warm_mini_actions_execute_locally_with_zero_model_calls_and_fast_latency_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let _guard = desktop_guard().await;
     let hub = SteeringHub::new();
     let traces = TraceStore::new();
@@ -340,8 +404,15 @@ async fn warm_mini_actions_execute_locally_with_zero_model_calls_and_fast_latenc
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn mid_way_stop_redirect_and_tool_interruption_complete_in_milliseconds() {
+    run_isolated("mid_way_stop_redirect_and_tool_interruption_complete_in_milliseconds_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn mid_way_stop_redirect_and_tool_interruption_complete_in_milliseconds() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn mid_way_stop_redirect_and_tool_interruption_complete_in_milliseconds_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let _guard = desktop_guard().await;
     use opentalk_core::SteerEvent;
     use std::time::Instant;
@@ -592,8 +663,15 @@ async fn mid_way_stop_redirect_and_tool_interruption_complete_in_milliseconds() 
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn offline_first_turn_retries_and_recovers_without_desktop_actions() {
+    run_isolated("offline_first_turn_retries_and_recovers_without_desktop_actions_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn offline_first_turn_retries_and_recovers_without_desktop_actions() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn offline_first_turn_retries_and_recovers_without_desktop_actions_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let monitor = opentalk_core::NetworkMonitor::with_endpoints(vec![]);
@@ -722,8 +800,15 @@ async fn steps_run_after(follow_up: &str) -> (usize, String) {
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn a_change_stops_queued_steps_but_an_added_clause_does_not() {
+    run_isolated("a_change_stops_queued_steps_but_an_added_clause_does_not_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_change_stops_queued_steps_but_an_added_clause_does_not() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn a_change_stops_queued_steps_but_an_added_clause_does_not_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let (ran, request) = steps_run_after("use blue for the boxes").await;
     eprintln!("[QUEUE] change: {ran} of 30 steps ran");
     assert!(ran < 30, "a change must stop the queued steps");
@@ -736,8 +821,15 @@ async fn a_change_stops_queued_steps_but_an_added_clause_does_not() {
 }
 
 #[cfg_attr(target_os = "linux", ignore = "Needs isolated display and session bus")]
+#[test]
+fn streamed_actions_pair_results_and_split_drawing_merges_without_ghost_task() {
+    run_isolated("streamed_actions_pair_results_and_split_drawing_merges_without_ghost_task_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn streamed_actions_pair_results_and_split_drawing_merges_without_ghost_task() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn streamed_actions_pair_results_and_split_drawing_merges_without_ghost_task_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let _guard = desktop_guard().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

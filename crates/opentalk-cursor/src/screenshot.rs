@@ -417,7 +417,7 @@ pub fn capture_snippet_sized(
 
         if let Some(raw_path) = save_path.map(str::trim).filter(|s| !s.is_empty()) {
             let path: PathBuf = if raw_path.eq_ignore_ascii_case("auto") {
-                let dir = opentalk_core::paths::config_root().join("Opentalk").join("snippets");
+                let dir = opentalk_core::paths::app_data_dir().join("snippets");
                 let _ = std::fs::create_dir_all(&dir);
                 let ts = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

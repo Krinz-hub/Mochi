@@ -666,9 +666,8 @@ pub struct VoiceConfig {
 /// Speech library, speech model and voice detector.
 #[cfg(not(windows))]
 fn default_voice_paths() -> [String; 3] {
-    let pack = crate::paths::local_data_root()
+    let pack = crate::paths::local_app_data_dir()
         .unwrap_or_default()
-        .join("Opentalk")
         .join("voice-0.6");
     let file = |name: &str| pack.join(name).to_string_lossy().into_owned();
     [
@@ -684,8 +683,9 @@ fn default_voice_paths() -> [String; 3] {
 /// Speech library, speech model and voice detector.
 #[cfg(windows)]
 fn default_voice_paths() -> [String; 3] {
-    let base = crate::paths::local_data_root().unwrap_or_default();
-    let pack = base.join("Opentalk").join("voice-0.6");
+    let pack = crate::paths::local_app_data_dir()
+        .unwrap_or_default()
+        .join("voice-0.6");
     let cohere_pack = pack.join("cohere-transcribe-2.0-nano-Q4_K_M.gguf");
     let moonshine_pack = pack.join("moonshine-streaming-medium-Q8_0.gguf");
     let legacy_model = pack.join("nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf");
@@ -874,7 +874,7 @@ impl SpeechModel {
             Self::Cohere2Nano => find_cohere_2_nano(),
             Self::Moonshine => find_moonshine_medium(),
             Self::GigaAm | Self::Qwen3Asr | Self::WhisperUrdu | Self::ParakeetUltra => {
-                let base = crate::paths::local_data_root()?.join("Opentalk");
+                let base = crate::paths::local_app_data_dir()?;
                 ["models", "voice-0.6"]
                     .iter()
                     .map(|dir| base.join(dir).join(self.file_name()))
@@ -886,8 +886,7 @@ impl SpeechModel {
 }
 
 pub fn find_cohere_2_nano() -> Option<String> {
-    if let Some(local) = crate::paths::local_data_root() {
-        let base = local.join("Opentalk");
+    if let Some(base) = crate::paths::local_app_data_dir() {
         for rel in [
             "models/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
             "voice-0.6/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
@@ -921,8 +920,7 @@ pub fn find_cohere_2_nano() -> Option<String> {
 }
 
 pub fn find_moonshine_medium() -> Option<String> {
-    if let Some(local) = crate::paths::local_data_root() {
-        let base = local.join("Opentalk");
+    if let Some(base) = crate::paths::local_app_data_dir() {
         for (folder, file) in [
             ("models", "moonshine-streaming-medium-Q8_0.gguf"),
             ("voice-0.6", "moonshine-streaming-medium-Q8_0.gguf"),
@@ -1290,7 +1288,7 @@ impl AppConfig {
     }
 
     pub fn config_path() -> PathBuf {
-        crate::paths::config_root().join("Opentalk").join("config.json")
+        crate::paths::app_data_dir().join("config.json")
     }
 
     pub fn load() -> Self {

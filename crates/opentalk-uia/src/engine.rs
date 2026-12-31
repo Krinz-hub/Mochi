@@ -523,7 +523,7 @@ impl NodeFilter {
         let is_high_priority = is_compose_or_primary
             || matches!(
                 node.role.as_str(),
-                "btn" | "link" | "tab" | "menu" | "chk" | "rad" | "slider"
+                "heading" | "btn" | "link" | "tab" | "menu" | "chk" | "rad" | "slider"
             );
 
         // Reserve the final slots for focused/compose/download/primary controls so browser
@@ -633,7 +633,7 @@ fn is_worth_showing(node: &UiNode) -> bool {
     if role == "link" && name.is_empty() && !has_focus {
         return false;
     }
-    if role == "text" && name.is_empty() && value.is_none() {
+    if matches!(role, "text" | "heading") && name.is_empty() && value.is_none() {
         return false;
     }
     // Keep large unnamed canvas/board `img` containers (e.g. Chess.com 8x8 board `arrows` SVG)
@@ -888,6 +888,18 @@ mod tests {
             ..Default::default()
         };
         assert!(filter.admit(&menu_item, &nodes), "menu item must survive past general_cap!");
+        nodes.push(menu_item);
+        let heading = UiNode {
+            id: "e61".into(),
+            role: "heading".into(),
+            name: "Example Domain".into(),
+            state: Some("h1".into()),
+            is_enabled: true,
+            rect: Rect { left: 20, top: 40, right: 300, bottom: 80 },
+            ..Default::default()
+        };
+        assert!(filter.admit(&heading, &nodes), "heading must survive past general_cap!");
+        assert!(is_worth_showing(&heading));
     }
 }
 

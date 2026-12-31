@@ -54,7 +54,7 @@ impl LocalReflexStatus {
 
 /// Returns `%LOCALAPPDATA%\Opentalk\reflex-pack` (or platform equivalent).
 pub fn reflex_pack_dir() -> Option<PathBuf> {
-    Some(opentalk_core::paths::local_data_root()?.join("Opentalk").join("reflex-pack"))
+    Some(opentalk_core::paths::local_app_data_dir()?.join("reflex-pack"))
 }
 
 pub fn discover_local_reflex() -> LocalReflexStatus {

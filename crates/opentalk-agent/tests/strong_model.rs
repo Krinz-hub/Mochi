@@ -5,12 +5,54 @@ use opentalk_cursor::AppCatalog;
 use opentalk_providers::ProviderEngine;
 use opentalk_uia::UiaEngine;
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
     sync::Mutex,
 };
+
+fn run_isolated(child_name: &str) {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!(
+        "mochi-strong-model-{}-{child_name}-{nonce}",
+        std::process::id()
+    ));
+    let data_dir = root.join("data");
+    let tmp_dir = root.join("tmp");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", child_name, "--ignored", "--nocapture"])
+        .env("OPENTALK_DATA_DIR", &data_dir)
+        .env("TMPDIR", &tmp_dir)
+        .status()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(status.success(), "isolated child test {child_name} failed: {status}");
+}
+
+fn assert_isolated_data_dir() -> PathBuf {
+    let raw = std::env::var_os("OPENTALK_DATA_DIR")
+        .expect("OPENTALK_DATA_DIR must be set to a scratch directory before running this test");
+    let dir = PathBuf::from(raw);
+    assert!(dir.is_absolute(), "OPENTALK_DATA_DIR must be absolute: {}", dir.display());
+    for (var, sub) in [
+        ("HOME", "Library/Application Support/Opentalk"),
+        ("HOME", ".config/Opentalk"),
+        ("XDG_CONFIG_HOME", "Opentalk"),
+        ("APPDATA", "Opentalk"),
+        ("LOCALAPPDATA", "Opentalk"),
+    ] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            assert!(!dir.starts_with(base.join(sub)), "refusing to use real app data dir: {}", dir.display());
+        }
+    }
+    dir
+}
 
 const COMPLEX: &str = "Compare the two offers";
 
@@ -83,8 +125,15 @@ async fn asked(
     seen.lock().await.iter().map(|(model, _)| model.clone()).collect()
 }
 
+#[test]
+fn helium_plans_and_the_selected_model_finishes() {
+    run_isolated("helium_plans_and_the_selected_model_finishes_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn helium_plans_and_the_selected_model_finishes() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn helium_plans_and_the_selected_model_finishes_inner() {
+    let data_dir = assert_isolated_data_dir();
     let (cfg, seen) = gemini(|model| {
         let text = if model == "gemini-helium" {
             json!({"thought":"Next, read the second offer.","steps":[{"tool":"list_apps","args":{"query":"calculator"}}]})
@@ -98,19 +147,35 @@ async fn helium_plans_and_the_selected_model_finishes() {
     let seen = seen.lock().await;
     assert!(seen[0].1.contains("[PLAN AHEAD]"), "{}", seen[0].1);
     assert!(seen[1].1.contains("[PLAN FROM A STRONGER MODEL]: Next, read the second offer."), "{}", seen[1].1);
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
+}
+
+#[test]
+fn everyday_tasks_and_paid_keys_use_the_selected_model() {
+    run_isolated("everyday_tasks_and_paid_keys_use_the_selected_model_inner");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn everyday_tasks_and_paid_keys_use_the_selected_model() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn everyday_tasks_and_paid_keys_use_the_selected_model_inner() {
+    let data_dir = assert_isolated_data_dir();
     let done = |_: &str| ("200 OK", json!({"done":"Ready."}).to_string());
     let (mut cfg, seen) = gemini(done).await;
     assert_eq!(asked(&cfg, &seen, NO_WINDOW, &["What is a keyboard?"]).await, ["gemini-3.5-flash-lite"]);
     cfg.byok.gemini_free_key = false;
     assert_eq!(asked(&cfg, &seen, NO_WINDOW, &[COMPLEX]).await, ["gemini-3.5-flash-lite"; 2]);
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
+}
+
+#[test]
+fn another_model_takes_over_when_helium_is_over_its_limit() {
+    run_isolated("another_model_takes_over_when_helium_is_over_its_limit_inner");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn another_model_takes_over_when_helium_is_over_its_limit() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn another_model_takes_over_when_helium_is_over_its_limit_inner() {
+    let data_dir = assert_isolated_data_dir();
     let (cfg, seen) = gemini(|model| {
         let status = if model == "gemini-helium" { "429 Too Many Requests" } else { "200 OK" };
         (status, json!({"done":"Compared."}).to_string())
@@ -121,12 +186,21 @@ async fn another_model_takes_over_when_helium_is_over_its_limit() {
         asked(&cfg, &seen, NO_WINDOW, &[COMPLEX, COMPLEX]).await,
         ["gemini-helium", "gemini-3.8-flash", "gemini-3.8-flash"]
     );
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
+}
+
+#[test]
+fn helium_draws() {
+    run_isolated("helium_draws_inner");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn helium_draws() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn helium_draws_inner() {
+    let data_dir = assert_isolated_data_dir();
     let (cfg, seen) = gemini(|_| ("200 OK", json!({"done":"Ready."}).to_string())).await;
     let goals = ["What can you draw?"];
     let models = asked(&cfg, &seen, NO_WINDOW, &goals).await;
     assert!(models.iter().all(|m| m == "gemini-helium"), "{models:?}");
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
 }

@@ -206,7 +206,7 @@ fn click_label(args: &Value, snap: Option<&UiSnapshot>, number: Option<&SomCandi
         .map(|s| s.nodes.as_slice())
         .unwrap_or_default()
         .iter()
-        .filter(|n| (n.is_interactive() || n.role == "text") && n.rect.contains_point(x as i32, y as i32))
+        .filter(|n| (n.is_interactive() || matches!(n.role.as_str(), "text" | "heading")) && n.rect.contains_point(x as i32, y as i32))
         .collect();
     let named = under
         .iter()

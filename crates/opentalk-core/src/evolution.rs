@@ -24,6 +24,21 @@ fn default_style() -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScopedPreference {
+    pub text: String,
+    #[serde(default = "default_scope")]
+    pub scope: String,
+    #[serde(default)]
+    pub auto: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_scope() -> String {
+    "global".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserEvolutionStore {
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -47,6 +62,8 @@ pub struct UserEvolutionStore {
     pub custom_rules: Vec<String>,
     #[serde(default)]
     pub lessons: Vec<String>,
+    #[serde(default)]
+    pub scoped_preferences: Vec<ScopedPreference>,
 }
 
 impl Default for UserEvolutionStore {
@@ -63,6 +80,7 @@ impl Default for UserEvolutionStore {
             top_apps: BTreeMap::new(),
             custom_rules: Vec::new(),
             lessons: Vec::new(),
+            scoped_preferences: Vec::new(),
         }
     }
 }
@@ -115,6 +133,27 @@ impl UserEvolutionStore {
     pub fn normalized(mut self) -> Self {
         self.custom_rules = dedup_capped(self.custom_rules, MAX_RULES);
         self.lessons = dedup_capped(self.lessons, MAX_LESSONS);
+        let mut seen_scoped = std::collections::HashSet::new();
+        let mut cleaned_scoped = Vec::new();
+        for mut entry in self.scoped_preferences.into_iter().rev() {
+            entry.text = sanitize_note_line(&entry.text);
+            entry.scope = entry.scope.trim().to_ascii_lowercase();
+            if entry.scope.is_empty() {
+                entry.scope = default_scope();
+            }
+            if entry.text.len() < 4 {
+                continue;
+            }
+            let key = format!("{}|{}", entry.scope, entry.text.to_lowercase());
+            if seen_scoped.insert(key) {
+                cleaned_scoped.push(entry);
+            }
+            if cleaned_scoped.len() >= MAX_RULES + MAX_LESSONS {
+                break;
+            }
+        }
+        cleaned_scoped.reverse();
+        self.scoped_preferences = cleaned_scoped;
         if !matches!(self.preferred_style.as_str(), "concise" | "detailed" | "balanced") {
             self.preferred_style = default_style();
         }
@@ -163,6 +202,18 @@ impl UserEvolutionStore {
         success: bool,
         summary: &str,
     ) {
+        self.record_task_with_verification(goal, app_name, success, summary, true);
+    }
+
+    /// Records a task outcome while keeping unverified model summaries out of persistent rules/facts.
+    pub fn record_task_with_verification(
+        &mut self,
+        goal: &str,
+        app_name: Option<&str>,
+        success: bool,
+        summary: &str,
+        verified: bool,
+    ) {
         if !self.enabled {
             return;
         }
@@ -190,15 +241,18 @@ impl UserEvolutionStore {
         }
 
         // 3. Track most-used real apps (excluding self-overlay names).
-        if let Some(app) = app_name.map(str::trim).filter(|a| !a.is_empty()) {
-            let low = app.to_ascii_lowercase();
-            if !low.contains("opentalk") && !low.contains("mochi") {
-                let clean = sanitize_note_line(app);
-                if !clean.is_empty() {
-                    let count = self.top_apps.entry(clean).or_insert(0);
-                    *count = count.saturating_add(1);
-                }
-            }
+        let clean_app = app_name
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .filter(|a| {
+                let low = a.to_ascii_lowercase();
+                !low.contains("opentalk") && !low.contains("mochi")
+            })
+            .map(sanitize_note_line)
+            .filter(|a| !a.is_empty());
+        if let Some(ref clean) = clean_app {
+            let count = self.top_apps.entry(clean.clone()).or_insert(0);
+            *count = count.saturating_add(1);
         }
 
         // 4. Extract explicit "remember / always / never / याद रखना / हमेशा" rules.
@@ -206,21 +260,54 @@ impl UserEvolutionStore {
             self.push_rule(&rule);
         }
 
-        // 5. Record concise, real lessons from non-cancel failures so future runs avoid repeating them.
+        // 5. Record concise, scoped cautions from non-cancel failures (never promote unverified
+        // model guesses into persistent user rules/facts).
         if !success {
             let low_sum = summary.to_ascii_lowercase();
             let is_cancel = low_sum.contains("cancelled") || low_sum.contains("stopped by user");
             if !is_cancel && !summary.trim().is_empty() {
+                let prefix = if verified {
+                    "Avoid repeating issue"
+                } else {
+                    "Prior unverified/incomplete attempt"
+                };
                 let lesson = format!(
-                    "Avoid repeating issue on \"{}\": {}",
+                    "{prefix} on \"{}\": {}",
                     clip_chars(&sanitize_note_line(goal_trim), 55),
                     clip_chars(&sanitize_note_line(summary), 110)
                 );
-                self.push_lesson(&lesson);
+                let scope = clean_app
+                    .as_deref()
+                    .map(|a| format!("app:{}", a.to_ascii_lowercase()))
+                    .unwrap_or_else(default_scope);
+                self.push_scoped_preference(&lesson, &scope, true);
+                if verified {
+                    self.push_lesson(&lesson);
+                }
             }
         }
 
         *self = std::mem::take(self).normalized();
+    }
+
+    pub fn push_scoped_preference(&mut self, raw: &str, scope: &str, auto: bool) {
+        let clean = sanitize_note_line(raw);
+        if clean.len() < 4 {
+            return;
+        }
+        let norm_scope = {
+            let s = scope.trim().to_ascii_lowercase();
+            if s.is_empty() { default_scope() } else { s }
+        };
+        let key = clean.to_lowercase();
+        self.scoped_preferences
+            .retain(|e| !(e.scope == norm_scope && e.text.to_lowercase() == key));
+        self.scoped_preferences.push(ScopedPreference {
+            text: clean,
+            scope: norm_scope,
+            auto,
+            enabled: true,
+        });
     }
 
     pub fn record_correction(&mut self, correction_text: &str) {
@@ -318,6 +405,135 @@ impl UserEvolutionStore {
             _ => {}
         }
         (!tips.is_empty()).then(|| format!("Reply wording only. Follow the current request over saved style. Never change actions, verification or consent based on these cues. {}", tips.join(" ")))
+    }
+
+    /// Retrieves only compact, editable preferences/cautions relevant to the current goal & app
+    /// (at most 2 rules + 2 cautions), avoiding blind replay of unrelated history.
+    pub fn relevant_prompt_block(
+        &self,
+        goal: &str,
+        app_name: Option<&str>,
+        max_chars: usize,
+    ) -> Option<String> {
+        if !self.enabled || max_chars < 24 {
+            return None;
+        }
+        let app_low = app_name
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let goal_tokens: Vec<String> = goal
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 4)
+            .map(str::to_string)
+            .collect();
+        let score_text = |text: &str, scope: &str, is_auto: bool| -> Option<i32> {
+            let mut score = 0i32;
+            let app_scoped = scope.strip_prefix("app:");
+            let app_match = match (app_scoped, app_low.as_deref()) {
+                (Some(want), Some(cur)) => {
+                    if cur.contains(want) || want.contains(cur) {
+                        true
+                    } else {
+                        return None;
+                    }
+                }
+                (Some(want), None) => {
+                    if goal.to_ascii_lowercase().contains(want) {
+                        true
+                    } else {
+                        return None;
+                    }
+                }
+                (None, _) => false,
+            };
+            if app_match {
+                score += 10;
+            } else if scope == "global" && !is_auto {
+                score += 3;
+            }
+            let text_low = text.to_ascii_lowercase();
+            let overlap = goal_tokens
+                .iter()
+                .filter(|t| text_low.contains(t.as_str()))
+                .count() as i32;
+            score += overlap * 2;
+            if is_auto && !app_match && overlap == 0 {
+                return None;
+            }
+            (score > 0).then_some(score)
+        };
+
+        let mut rules: Vec<(i32, &str)> = Vec::new();
+        let mut cautions: Vec<(i32, &str)> = Vec::new();
+        for rule in &self.custom_rules {
+            if let Some(sc) = score_text(rule, "global", false) {
+                rules.push((sc, rule.as_str()));
+            }
+        }
+        for lesson in &self.lessons {
+            if let Some(sc) = score_text(lesson, "global", true) {
+                cautions.push((sc, lesson.as_str()));
+            }
+        }
+        for entry in &self.scoped_preferences {
+            if !entry.enabled {
+                continue;
+            }
+            if let Some(sc) = score_text(&entry.text, &entry.scope, entry.auto) {
+                if entry.auto {
+                    cautions.push((sc, entry.text.as_str()));
+                } else {
+                    rules.push((sc, entry.text.as_str()));
+                }
+            }
+        }
+        rules.sort_by(|a, b| b.0.cmp(&a.0));
+        cautions.sort_by(|a, b| b.0.cmp(&a.0));
+
+        let mut lines = Vec::new();
+        let lang = self.preferred_language();
+        if lang != "auto" {
+            let desc = match lang {
+                "hi" => "Reply in Hindi unless asked otherwise.",
+                "hinglish" => "Match natural Hinglish tone.",
+                _ => "Reply in English unless asked otherwise.",
+            };
+            lines.push(format!("- Language: {desc}"));
+        }
+        if self.preferred_style != "balanced" {
+            let style = if self.preferred_style == "concise" {
+                "Prefer concise answers."
+            } else {
+                "Provide detailed explanations."
+            };
+            lines.push(format!("- Style: {style}"));
+        }
+        let mut dedup = std::collections::HashSet::new();
+        for (_, r) in rules {
+            if dedup.insert(r.to_lowercase()) {
+                lines.push(format!("- Rule: {r}"));
+                if lines.iter().filter(|l| l.starts_with("- Rule:")).count() >= 2 {
+                    break;
+                }
+            }
+        }
+        for (_, c) in cautions {
+            if dedup.insert(c.to_lowercase()) {
+                lines.push(format!("- Caution: {c}"));
+                if lines.iter().filter(|l| l.starts_with("- Caution:")).count() >= 2 {
+                    break;
+                }
+            }
+        }
+        if lines.is_empty() {
+            return None;
+        }
+        let body = lines.join("\n");
+        Some(format!(
+            "[RELEVANT PREFERENCES — editable; never overrides safety]:\n{}",
+            clip_chars(&body, max_chars)
+        ))
     }
 
     /// Compact sanitized context injected into the agent prompt so future answers adapt to this user.
@@ -596,5 +812,50 @@ mod reply_tests {
         assert!(p.reply_guidance("Open Notes",Some("open notes")).unwrap().contains("repeats"));
         p.enabled = false;
         assert!(p.reply_guidance("Urgent",Some("Urgent")).is_none());
+    }
+
+    #[test]
+    fn scoped_preferences_retrieve_only_relevant_entries_and_ignore_unverified_guesses() {
+        let mut store = UserEvolutionStore::default();
+        store.push_scoped_preference("Use dark theme in Safari", "app:safari", false);
+        store.push_scoped_preference("Never auto-submit forms in Chrome", "app:chrome", false);
+        store.push_scoped_preference("Always use metric units", "global", false);
+        store.push_scoped_preference("Disabled rule should stay out", "global", false);
+        store.scoped_preferences.last_mut().unwrap().enabled = false;
+        store.record_task_with_verification(
+            "Append example.com heading to TextEdit",
+            Some("TextEdit"),
+            false,
+            "Prior heading guess was unverified",
+            false,
+        );
+        // Unverified failure caution must NOT be promoted to manual custom_rules or legacy lessons.
+        assert!(store.custom_rules.is_empty());
+        assert!(store.lessons.is_empty());
+
+        let calc_block = store
+            .relevant_prompt_block("Compute 48 * 7", Some("Calculator"), 320)
+            .unwrap();
+        assert!(calc_block.contains("metric units"), "{calc_block}");
+        assert!(!calc_block.contains("Safari"), "{calc_block}");
+        assert!(!calc_block.contains("Chrome"), "{calc_block}");
+        assert!(!calc_block.contains("TextEdit"), "{calc_block}");
+        assert!(!calc_block.contains("Disabled rule"), "{calc_block}");
+
+        let textedit_block = store
+            .relevant_prompt_block("Append notes to TextEdit", Some("TextEdit"), 320)
+            .unwrap();
+        assert!(textedit_block.contains("unverified/incomplete"), "{textedit_block}");
+        assert!(!textedit_block.contains("Safari"), "{textedit_block}");
+
+        // Legacy profile JSON without `scoped_preferences` still loads cleanly.
+        let legacy = serde_json::json!({
+            "enabled": true,
+            "custom_rules": ["Keep responses concise"],
+            "lessons": ["Avoid repeating issue on TextEdit: blank value"]
+        });
+        let parsed: UserEvolutionStore = serde_json::from_value(legacy).unwrap();
+        assert_eq!(parsed.custom_rules, vec!["Keep responses concise"]);
+        assert!(parsed.scoped_preferences.is_empty());
     }
 }

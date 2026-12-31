@@ -77,20 +77,12 @@ impl OneJevStatus {
 
 /// Returns `%LOCALAPPDATA%\Opentalk\vision-pack` (unified 4-mode `Local-Vision-0.8B`).
 pub fn vision_pack_dir() -> Option<PathBuf> {
-    Some(
-        opentalk_core::paths::local_data_root()?
-            .join("Opentalk")
-            .join("vision-pack"),
-    )
+    Some(opentalk_core::paths::local_app_data_dir()?.join("vision-pack"))
 }
 
 /// Returns `%LOCALAPPDATA%\Opentalk\onejev-pack` (or platform equivalent).
 pub fn onejev_pack_dir() -> Option<PathBuf> {
-    Some(
-        opentalk_core::paths::local_data_root()?
-            .join("Opentalk")
-            .join("onejev-pack"),
-    )
+    Some(opentalk_core::paths::local_app_data_dir()?.join("onejev-pack"))
 }
 
 /// Discovers the unified 4-mode `Dive-Vision-0.8B` local pack (`vision-pack/` or env overrides).

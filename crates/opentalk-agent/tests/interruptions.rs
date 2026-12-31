@@ -7,8 +7,9 @@ use opentalk_providers::ProviderEngine;
 use opentalk_uia::UiaEngine;
 use serde_json::{Value, json};
 use std::{
+    path::PathBuf,
     process::{Child, Command},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -43,9 +44,54 @@ enum Scenario {
     Malformed,
 }
 
-#[tokio::test(flavor = "multi_thread")]
+fn assert_isolated_data_dir() -> PathBuf {
+    let raw = std::env::var_os("OPENTALK_DATA_DIR")
+        .expect("OPENTALK_DATA_DIR must be set to a scratch directory before running this test");
+    let dir = PathBuf::from(raw);
+    assert!(dir.is_absolute(), "OPENTALK_DATA_DIR must be absolute: {}", dir.display());
+    for (var, sub) in [
+        ("HOME", "Library/Application Support/Opentalk"),
+        ("HOME", ".config/Opentalk"),
+        ("XDG_CONFIG_HOME", "Opentalk"),
+        ("APPDATA", "Opentalk"),
+        ("LOCALAPPDATA", "Opentalk"),
+    ] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            assert!(!dir.starts_with(base.join(sub)), "refusing to use real app data dir: {}", dir.display());
+        }
+    }
+    dir
+}
+
+#[test]
 #[ignore = "Starts a temporary desktop sandbox and a scripted loopback provider"]
-async fn resume_discard_and_stop_during_interruptions() {
+fn resume_discard_and_stop_during_interruptions() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!(
+        "mochi-interruptions-{}-{nonce}",
+        std::process::id()
+    ));
+    let data_dir = root.join("data");
+    let tmp_dir = root.join("tmp");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "resume_discard_and_stop_during_interruptions_inner", "--ignored", "--nocapture"])
+        .env("OPENTALK_DATA_DIR", &data_dir)
+        .env("TMPDIR", &tmp_dir)
+        .status()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(status.success(), "isolated interruptions test failed: {status}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn resume_discard_and_stop_during_interruptions_inner() {
+    let _data_dir = assert_isolated_data_dir();
     let root = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap());
     assert!(
         root.file_name()

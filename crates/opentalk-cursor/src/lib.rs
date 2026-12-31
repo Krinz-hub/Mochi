@@ -22,8 +22,9 @@ pub use apps::{AppCatalog, FileEntry, InstalledApp};
 #[cfg(unix)]
 pub use caption::{clear_caption, reading_time, show_caption, stream_caption};
 pub use clipboard::{
-    clipboard_read, clipboard_write_files, clipboard_write_image_file, clipboard_write_image_rgba,
-    clipboard_write_text, ClipboardContent,
+    clipboard_capture_snapshot, clipboard_change_count, clipboard_read,
+    clipboard_restore_snapshot, clipboard_write_files, clipboard_write_image_file,
+    clipboard_write_image_rgba, clipboard_write_text, ClipboardContent, ClipboardSnapshot,
 };
 pub use cv_watch::{
     capture_cv_frame, capture_cv_region, wait_for_visual_transition,

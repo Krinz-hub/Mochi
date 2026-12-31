@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 const WALK_BUDGET: Duration = Duration::from_millis(1800);
 const MAX_VISITED: usize = 2400;
 
+#[derive(Clone)]
 struct ScreenWindow {
     id: isize,
     pid: i32,
@@ -103,7 +104,11 @@ pub fn foreground_window() -> Option<WindowInfo> {
 }
 
 fn foreground() -> Option<(ScreenWindow, Option<Element>)> {
-    let mut windows: Vec<_> = on_screen().into_iter().filter(|w| is_app_layer(w.layer)).collect();
+    foreground_from(&on_screen())
+}
+
+fn foreground_from(all: &[ScreenWindow]) -> Option<(ScreenWindow, Option<Element>)> {
+    let windows: Vec<&ScreenWindow> = all.iter().filter(|w| is_app_layer(w.layer)).collect();
     let pid = ax::focused_app_pid()
         .or_else(|| windows.iter().find(|w| w.layer == 0).map(|w| w.pid))?;
     let app = ax::app(pid);
@@ -112,7 +117,7 @@ fn foreground() -> Option<(ScreenWindow, Option<Element>)> {
     let at = id
         .and_then(|id| windows.iter().position(|w| w.id == id))
         .or_else(|| windows.iter().position(|w| w.pid == pid && w.rect.width() > 40))?;
-    let mut win = windows.swap_remove(at);
+    let mut win = windows[at].clone();
     let focused = focused.filter(|_| id == Some(win.id));
     if let Some(title) = focused.as_deref().and_then(|el| ax::text(el, "AXTitle")) {
         win.title = title;
@@ -163,10 +168,14 @@ pub fn window_at(x: i32, y: i32) -> Option<(isize, i32)> {
 
 /// On-screen windows, front to back. Minimized windows are absent: launching their app restores them.
 pub fn enumerate_visible_windows() -> Vec<WindowInfo> {
-    let front = foreground().map(|(w, _)| w.id);
+    let all = on_screen();
+    let front = foreground_from(&all).map(|(w, _)| w.id);
+    visible_windows_from(&all, front)
+}
+
+fn visible_windows_from(all: &[ScreenWindow], front: Option<isize>) -> Vec<WindowInfo> {
     let mut seen = HashSet::new();
-    on_screen()
-        .into_iter()
+    all.iter()
         .filter(|w| {
             w.pid != std::process::id() as i32
                 && is_app_layer(w.layer)
@@ -175,6 +184,7 @@ pub fn enumerate_visible_windows() -> Vec<WindowInfo> {
                 // Apps keep untitled helper windows. Show only the first window without a title.
                 && (seen.insert(w.pid) || !w.title.is_empty())
         })
+        .cloned()
         .map(|w| {
             let is_front = front == Some(w.id);
             w.info(is_front)
@@ -256,7 +266,8 @@ fn short_role(role: &str, subrole: &str) -> &'static str {
         ("AXList" | "AXTable" | "AXGrid", _) => "list",
         ("AXOutline", _) => "tree",
         ("AXRow" | "AXCell", _) => "item",
-        ("AXStaticText" | "AXHeading", _) => "text",
+        ("AXStaticText", _) => "text",
+        ("AXHeading", _) => "heading",
         ("AXImage", _) => "img",
         ("AXWebArea", _) => "doc",
         ("AXSlider" | "AXIncrementor" | "AXScrollBar", _) => "slider",
@@ -281,6 +292,7 @@ fn query_role(role: &str) -> Option<&'static str> {
         "menu" | "menuitem" => "menu",
         "item" | "listitem" => "item",
         "doc" | "document" => "doc",
+        "heading" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
         "text" => "text",
         "slider" => "slider",
         _ => return None,
@@ -298,6 +310,22 @@ fn intersect(a: Rect, b: Rect) -> Rect {
 
 fn clean_number(n: f64) -> String {
     if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n:.2}") }
+}
+
+fn heading_level(n: Option<f64>) -> Option<&'static str> {
+    let v = n?;
+    if !v.is_finite() || v.fract() != 0.0 {
+        return None;
+    }
+    match v as i64 {
+        1 => Some("h1"),
+        2 => Some("h2"),
+        3 => Some("h3"),
+        4 => Some("h4"),
+        5 => Some("h5"),
+        6 => Some("h6"),
+        _ => None,
+    }
 }
 
 /// Label of a row, link or button that only its text children carry.
@@ -326,6 +354,7 @@ fn describe(el: &AXUIElement, raw: &Raw, id: usize) -> (UiNode, bool) {
     if name.is_empty() {
         name = match role {
             "text" => value.take(),
+            "heading" => first_text(el, 2).or_else(|| value.take()),
             "btn" | "link" | "item" | "menu" | "tab" | "chk" | "rad" => first_text(el, 2),
             "edit" | "combo" => ax::text(el, "AXPlaceholderValue").or_else(|| {
                 ax::element(el, "AXTitleUIElement").and_then(|label| ax::text(&label, "AXValue"))
@@ -333,6 +362,10 @@ fn describe(el: &AXUIElement, raw: &Raw, id: usize) -> (UiNode, bool) {
             _ => None,
         }
         .unwrap_or_default();
+    }
+    if role == "heading" {
+        // AXHeading stores its level (1..=6) in AXValue, not the heading text.
+        value = None;
     }
     if role == "slider" {
         value = raw.number().map(clean_number);
@@ -358,6 +391,11 @@ fn describe(el: &AXUIElement, raw: &Raw, id: usize) -> (UiNode, bool) {
     let mut states = Vec::new();
     if !raw.enabled {
         states.push("disabled");
+    }
+    if role == "heading" {
+        if let Some(level) = heading_level(raw.number()) {
+            states.push(level);
+        }
     }
     if role == "chk" {
         states.push(if raw.number().is_some_and(|n| n >= 1.0) { "checked" } else { "unchecked" });
@@ -452,7 +490,7 @@ impl Walk<'_> {
         );
         if let Some(rect) = visible {
             let (node, named) = describe(&el, &raw, self.nodes.len() + 1);
-            // Children of a labelled control only repeat its label. Web rows hold real controls.
+            // Children of a labelled control only repeat its label. Web rows and headings can hold real links/buttons.
             leaf |= named
                 && match node.role.as_str() {
                     "btn" | "link" | "chk" | "rad" | "tab" => true,
@@ -477,19 +515,23 @@ impl Walk<'_> {
         }
     }
 
-    fn visit_menu_bar(&mut self, app: &AXUIElement, open_only: bool) {
-        let Some(bar) = ax::element(app, "AXMenuBar") else { return };
+    /// Partition menu bar items in a single pass so open menus render first without
+    /// querying AXMenuBar and AXSelected twice per snapshot.
+    fn split_menu_bar(&self, app: &AXUIElement) -> (Vec<Element>, Vec<Element>) {
+        let Some(bar) = ax::element(app, "AXMenuBar") else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut open = Vec::new();
+        let mut closed = Vec::new();
         // The first entry is the system-wide Apple menu.
         for item in ax::elements_capped(&bar, "AXChildren", 24).into_iter().skip(1) {
-            let open = ax::flag(&item, "AXSelected") == Some(true);
-            if open_only == open {
-                if open {
-                    self.visit(item, Rect::default(), false, 0);
-                } else {
-                    self.push_closed_menu(item);
-                }
+            if ax::flag(&item, "AXSelected") == Some(true) {
+                open.push(item);
+            } else {
+                closed.push(item);
             }
         }
+        (open, closed)
     }
 
     /// Lists a closed menu by title only. Its items exist but are not on screen.
@@ -550,8 +592,16 @@ impl Backend {
         if !ax::trusted() {
             bail!(ax::ACCESS_HELP);
         }
-        let open_windows = enumerate_visible_windows();
-        let target = target(hwnd);
+        let all_windows = on_screen();
+        let fg = foreground_from(&all_windows);
+        let open_windows = visible_windows_from(&all_windows, fg.as_ref().map(|(w, _)| w.id));
+        let target = match hwnd {
+            None => fg,
+            Some(id) => find_window(id).map(|win| {
+                let el = element_of(&win);
+                (win, el)
+            }),
+        };
         let done = |window, browser_tabs, nodes: Vec<UiNode>| UiSnapshot {
             window,
             open_windows,
@@ -570,8 +620,11 @@ impl Backend {
 
         let app = ax::app(win.pid);
         self.wake(&app, win.pid, &win.owner);
-        if let Some(title) = element.as_deref().and_then(|el| ax::text(el, "AXTitle")) {
-            win.title = title;
+        // Only query AXTitle again if hwnd was explicitly targeted (foreground_from already read it).
+        if hwnd.is_some() {
+            if let Some(title) = element.as_deref().and_then(|el| ax::text(el, "AXTitle")) {
+                win.title = title;
+            }
         }
 
         let mut scratch = HashMap::new();
@@ -586,13 +639,18 @@ impl Backend {
             visited: 0,
             deadline: Instant::now() + WALK_BUDGET,
         };
-        walk.visit_menu_bar(&app, true);
+        let (open_menus, closed_menus) = walk.split_menu_bar(&app);
+        for item in open_menus {
+            walk.visit(item, Rect::default(), false, 0);
+        }
         if let Some(el) = &element {
             for child in children(el, "AXWindow") {
                 walk.visit(child, win.rect, false, 0);
             }
         }
-        walk.visit_menu_bar(&app, false);
+        for item in closed_menus {
+            walk.push_closed_menu(item);
+        }
         let nodes = walk.nodes;
 
         let tabs = match &element {
@@ -925,10 +983,24 @@ mod tests {
             ("AXTextField", "AXSecureTextField", "edit"),
             ("AXPopUpButton", "", "combo"),
             ("AXWebArea", "", "doc"),
+            ("AXHeading", "", "heading"),
+            ("AXStaticText", "", "text"),
             ("AXSomethingNew", "", "custom"),
         ] {
             assert_eq!(short_role(role, subrole), short, "{role}/{subrole}");
         }
+    }
+
+    #[test]
+    fn heading_levels_map_only_valid_html_levels() {
+        assert_eq!(heading_level(Some(1.0)), Some("h1"));
+        assert_eq!(heading_level(Some(6.0)), Some("h6"));
+        assert_eq!(heading_level(Some(1.4)), None);
+        assert_eq!(heading_level(Some(0.0)), None);
+        assert_eq!(heading_level(Some(7.0)), None);
+        assert_eq!(heading_level(None), None);
+        assert_eq!(query_role("heading"), Some("heading"));
+        assert_eq!(query_role("h1"), Some("heading"));
     }
 
     #[test]

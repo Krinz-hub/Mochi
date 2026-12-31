@@ -22,9 +22,9 @@ pub fn installed_path() -> Result<PathBuf> {
     Ok(target)
 }
 pub fn updates_dir() -> Result<PathBuf> {
-    Ok(opentalk_core::paths::local_data_root()
+    Ok(opentalk_core::paths::local_app_data_dir()
         .context("Missing data home")?
-        .join("Opentalk/Updates"))
+        .join("Updates"))
 }
 pub fn replace_bundle(target: &Path, image: &Path) -> Result<()> {
     let stage = target.with_file_name(format!(".opentalk-{}", std::process::id()));

@@ -5,12 +5,55 @@ use opentalk_cursor::AppCatalog;
 use opentalk_providers::ProviderEngine;
 use opentalk_uia::UiaEngine;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
     time::timeout,
 };
+
+fn run_isolated(child_name: &str) {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!(
+        "mochi-empty-plan-{}-{child_name}-{nonce}",
+        std::process::id()
+    ));
+    let data_dir = root.join("data");
+    let tmp_dir = root.join("tmp");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", child_name, "--ignored", "--nocapture"])
+        .env("OPENTALK_DATA_DIR", &data_dir)
+        .env("TMPDIR", &tmp_dir)
+        .status()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(status.success(), "isolated child test {child_name} failed: {status}");
+}
+
+fn assert_isolated_data_dir() -> PathBuf {
+    let raw = std::env::var_os("OPENTALK_DATA_DIR")
+        .expect("OPENTALK_DATA_DIR must be set to a scratch directory before running this test");
+    let dir = PathBuf::from(raw);
+    assert!(dir.is_absolute(), "OPENTALK_DATA_DIR must be absolute: {}", dir.display());
+    for (var, sub) in [
+        ("HOME", "Library/Application Support/Opentalk"),
+        ("HOME", ".config/Opentalk"),
+        ("XDG_CONFIG_HOME", "Opentalk"),
+        ("APPDATA", "Opentalk"),
+        ("LOCALAPPDATA", "Opentalk"),
+    ] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            assert!(!dir.starts_with(base.join(sub)), "refusing to use real app data dir: {}", dir.display());
+        }
+    }
+    dir
+}
 
 /// Starting several UI Automation engines at once fails, so the tests share one.
 fn shared_uia() -> UiaEngine {
@@ -18,8 +61,15 @@ fn shared_uia() -> UiaEngine {
     UIA.get_or_init(|| UiaEngine::start().unwrap()).clone()
 }
 
+#[test]
+fn empty_plan_waits_for_the_rest_of_the_sentence() {
+    run_isolated("empty_plan_waits_for_the_rest_of_the_sentence_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn empty_plan_waits_for_the_rest_of_the_sentence() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn empty_plan_waits_for_the_rest_of_the_sentence_inner() {
+    let data_dir = assert_isolated_data_dir();
     let hub = SteeringHub::new();
     let mut rx = hub.subscribe();
     let harness = AgentHarness::new(
@@ -88,11 +138,19 @@ async fn empty_plan_waits_for_the_rest_of_the_sentence() {
     assert_eq!(result.summary, "Second item checked");
     let trace = harness.traces.latest_run().unwrap();
     assert!(!trace.events.iter().any(|e| e.title == "Parse Recovery"));
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
 }
 
 /// Free Gemini keys allow few requests a day, so half a sentence must not use one.
+#[test]
+fn a_gemini_key_gets_one_request_for_the_whole_sentence() {
+    run_isolated("a_gemini_key_gets_one_request_for_the_whole_sentence_inner");
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gemini_key_gets_one_request_for_the_whole_sentence() {
+#[ignore = "Invoked in an isolated OPENTALK_DATA_DIR subprocess by wrapper test"]
+async fn a_gemini_key_gets_one_request_for_the_whole_sentence_inner() {
+    let data_dir = assert_isolated_data_dir();
     let hub = SteeringHub::new();
     let mut rx = hub.subscribe();
     let harness = AgentHarness::new(
@@ -165,4 +223,5 @@ async fn a_gemini_key_gets_one_request_for_the_whole_sentence() {
     }).await.unwrap().unwrap();
     assert!(result.success, "{}", result.summary);
     assert_eq!(result.summary, "Second item checked");
+    assert!(data_dir.join("logs").join("latest-trace.md").is_file());
 }

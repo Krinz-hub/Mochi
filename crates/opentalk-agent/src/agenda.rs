@@ -12,6 +12,9 @@ pub(crate) struct Paused {
     pub verify: bool,
     pub passes: usize,
     pub round: usize,
+    pub evidence: crate::verify::RunEvidence,
+    pub evidence_rejects: usize,
+    pub write_verify_rejects: usize,
     /// Original timestamp when this goal was first created (never reset on re-pause, preventing zombie loops!).
     pub created_at: std::time::Instant,
 }

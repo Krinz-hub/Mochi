@@ -13,11 +13,88 @@ mod platform;
 #[path = "clipboard/linux.rs"]
 mod platform;
 
+pub const MAX_CLIPBOARD_SNAPSHOT_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub enum ClipboardContent {
     Text(String),
     Image { width: usize, height: usize },
     Empty,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardSnapshot {
+    Empty,
+    Text(String),
+    Image {
+        width: usize,
+        height: usize,
+        rgba: Vec<u8>,
+    },
+    /// Non-empty clipboard data that cannot be faithfully/safely snapshotted (e.g. file URLs,
+    /// concealed password-manager entries, or images exceeding `MAX_CLIPBOARD_SNAPSHOT_IMAGE_BYTES`).
+    Unrestorable {
+        reason: String,
+    },
+}
+
+/// Captures the current clipboard state for best-effort restoration after agent-side transfers.
+pub fn clipboard_capture_snapshot() -> ClipboardSnapshot {
+    platform::capture_snapshot()
+}
+
+/// Restores a previously captured clipboard snapshot. Returns `Ok(false)` (without modifying the
+/// clipboard) when the snapshot is `Unrestorable`.
+pub fn clipboard_restore_snapshot(snapshot: &ClipboardSnapshot) -> Result<bool> {
+    match snapshot {
+        ClipboardSnapshot::Empty => {
+            let mut cb = clipboard()?;
+            cb.clear().context("failed to clear clipboard during restore")?;
+            Ok(true)
+        }
+        ClipboardSnapshot::Text(text) => {
+            clipboard_write_text(text)?;
+            Ok(true)
+        }
+        ClipboardSnapshot::Image { width, height, rgba } => {
+            clipboard_write_image_rgba(*width, *height, rgba.clone())?;
+            Ok(true)
+        }
+        ClipboardSnapshot::Unrestorable { .. } => Ok(false),
+    }
+}
+
+/// Monotonic clipboard revision counter where supported by the OS (macOS `NSPasteboard::changeCount`).
+pub fn clipboard_change_count() -> Option<isize> {
+    platform::change_count()
+}
+
+#[allow(dead_code)]
+fn capture_snapshot_via_arboard() -> ClipboardSnapshot {
+    let Ok(mut cb) = clipboard() else {
+        return ClipboardSnapshot::Unrestorable {
+            reason: "could not open clipboard".into(),
+        };
+    };
+    if let Ok(text) = cb.get_text() {
+        if !text.is_empty() {
+            return ClipboardSnapshot::Text(text);
+        }
+    }
+    if let Ok(img) = cb.get_image() {
+        let len = img.bytes.len();
+        if len > MAX_CLIPBOARD_SNAPSHOT_IMAGE_BYTES {
+            return ClipboardSnapshot::Unrestorable {
+                reason: format!("clipboard image too large to snapshot ({len} bytes)"),
+            };
+        }
+        return ClipboardSnapshot::Image {
+            width: img.width,
+            height: img.height,
+            rgba: img.bytes.into_owned(),
+        };
+    }
+    ClipboardSnapshot::Empty
 }
 
 /// Reads current Windows clipboard text (truncated cleanly to `max_chars`), or reports if the

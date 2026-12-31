@@ -442,5 +442,35 @@ mod tests {
             consequential_authorized: true,
         });
         assert!(matches!(v_retry, GateVerdict::HoldUncertainDelivery { .. }));
+
+        // Different plan revision on the same Delete/Send target must ALSO refuse auto-retry.
+        let rev2 = gate.next_plan_revision();
+        let v_delete = gate.check_and_commit(&DispatchCheck {
+            key: ActionKey { run_id: "r1".into(), plan_revision: rev2, seq: 1 },
+            action_cancel_generation: 3,
+            current_cancel_generation: 3,
+            action_dom_generation: dom_gen,
+            provider_ready: true,
+            tool: "click",
+            args: &json!({"name": "Delete"}),
+            bound_window: Some(&bound),
+            current_window: Some(&bound),
+            consequential_authorized: true,
+        });
+        assert_eq!(v_delete, GateVerdict::Allow);
+        let rev3 = gate.next_plan_revision();
+        let v_delete_retry = gate.check_and_commit(&DispatchCheck {
+            key: ActionKey { run_id: "r1".into(), plan_revision: rev3, seq: 1 },
+            action_cancel_generation: 3,
+            current_cancel_generation: 3,
+            action_dom_generation: dom_gen,
+            provider_ready: true,
+            tool: "click",
+            args: &json!({"name": "Delete"}),
+            bound_window: Some(&bound),
+            current_window: Some(&bound),
+            consequential_authorized: true,
+        });
+        assert!(matches!(v_delete_retry, GateVerdict::HoldUncertainDelivery { .. }));
     }
 }

@@ -352,7 +352,7 @@ impl UiSnapshot {
             } else {
                 format!("{} {} ", node.id, node.role)
             };
-            let name_limit = if matches!(node.role.as_str(), "text" | "item" | "link" | "edit") {
+            let name_limit = if matches!(node.role.as_str(), "text" | "heading" | "item" | "link" | "edit") {
                 120
             } else {
                 64

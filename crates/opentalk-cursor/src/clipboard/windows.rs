@@ -32,6 +32,14 @@ unsafe extern "system" {
     fn GlobalFree(h_mem: *mut c_void) -> *mut c_void;
 }
 
+pub(super) fn change_count() -> Option<isize> {
+    None
+}
+
+pub(super) fn capture_snapshot() -> super::ClipboardSnapshot {
+    super::capture_snapshot_via_arboard()
+}
+
 pub(super) fn write_files(resolved: &[PathBuf]) -> Result<()> {
     let payload = build_cf_hdrop_bytes(resolved);
     unsafe {

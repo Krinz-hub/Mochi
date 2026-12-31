@@ -249,7 +249,7 @@ pub fn decide_with_context(
                 if query.len() >= 4 {
                     return ControllerDecision::GatherEvidence {
                         need: EvidenceNeed::TargetedUia {
-                            roles: vec!["text".into(), "link".into(), "btn".into(), "group".into()],
+                            roles: vec!["text".into(), "heading".into(), "link".into(), "btn".into(), "group".into()],
                             name_hint: Some(query),
                             reason: "Locate the requested label before asking for an image.".into(),
                         },

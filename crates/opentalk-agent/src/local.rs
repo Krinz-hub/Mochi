@@ -203,6 +203,11 @@ fn switch_target_action(
     .trim();
 
     if raw_target.is_empty()
+        || raw_target.split_whitespace().count() > 5
+        || raw_target.contains('\'')
+        || raw_target.contains('"')
+        || raw_target.contains('(')
+        || raw_target.contains(')')
         || raw_target.contains(" and ")
         || raw_target.contains(" then ")
         || raw_target.contains(", ")
@@ -1882,4 +1887,20 @@ fn desktop_commands_wait_for_complete_speech() {
         assert!(launch_with_catalog_state(phrase, false, None).is_none());
     }
     assert!(desktop_command("do not go to workspace two").is_none());
+}
+
+#[test]
+fn switch_tab_ignores_long_quoted_or_parenthetical_instructions() {
+    assert!(switch_target_action(
+        "switch to the already-open safari window titled 'excalidraw whiteboard' (do not reload)",
+        true,
+        None,
+    )
+    .is_none());
+    assert!(switch_target_action(
+        "switch to excalidraw whiteboard",
+        true,
+        None,
+    )
+    .is_some());
 }

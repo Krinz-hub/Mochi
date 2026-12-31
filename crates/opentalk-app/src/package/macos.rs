@@ -20,9 +20,8 @@ pub fn installed_path() -> Result<PathBuf> {
 }
 
 pub fn updates_dir() -> Result<PathBuf> {
-    Ok(opentalk_core::paths::local_data_root()
+    Ok(opentalk_core::paths::local_app_data_dir()
         .context("Missing home folder")?
-        .join("Opentalk")
         .join("Updates"))
 }
 

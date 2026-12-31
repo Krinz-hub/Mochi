@@ -546,13 +546,15 @@ const REQUIRED: [&str; 4] = [TRANSCRIBE_LIB, ONNX_LIB, "ggml.dll", "ggml-cpu-x64
 const REQUIRED: [&str; 6] = [TRANSCRIBE_LIB, ONNX_LIB, "libggml.dylib", "libggml-base.dylib", "libggml-cpu.dylib", "libggml-metal.dylib"];
 
 pub fn folder() -> Result<PathBuf> {
-    Ok(opentalk_core::paths::local_data_root().context("Missing local application folder")?
-        .join("Opentalk").join("voice-0.6"))
+    Ok(opentalk_core::paths::local_app_data_dir()
+        .context("Missing local application folder")?
+        .join("voice-0.6"))
 }
 
 pub fn models_folder() -> Result<PathBuf> {
-    Ok(opentalk_core::paths::local_data_root().context("Missing local application folder")?
-        .join("Opentalk").join("models"))
+    Ok(opentalk_core::paths::local_app_data_dir()
+        .context("Missing local application folder")?
+        .join("models"))
 }
 
 pub fn configure(cfg: &mut VoiceConfig, dir: &Path, model: SpeechModel) {
